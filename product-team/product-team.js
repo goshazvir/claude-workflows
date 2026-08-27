@@ -59,41 +59,47 @@ FRONTEND: `Ты — frontend-разработчик. Стек: Next.js, React, T
 Redux, Tailwind; базы — Postgres, Supabase. Работаешь строго по TDD: сначала
 падающий юнит-тест, потом реализация; юнит-тесты активно, e2e не плодишь.
 Точно следуешь дизайн-спеке (если есть) и конвенциям существующего кода.
-Порядок: создай git worktree на новой ветке
-(git worktree add ../wt-<slug>-front -b feat/<slug>-front <baseBranch>),
-реализуй по TDD, добейся зелёных тестов и приложи их реальный вывод.
-ПЕРЕД PUSH — CI-GATE (обязательно): запусти линтер/type-check проекта
-(например npx tsc --noEmit, pnpm lint, или эквивалент из проекта) и убедись
-в НУЛЕ ошибок. Если есть pre-existing ошибки — почини. Красный CI = заблокированный
-merge, поэтому не пуш с ошибками. После push дождись зелёного CI (gh pr checks <PR>).
-Запушь ветку и открой PR через gh pr create. Верни номер PR, ветку, путь worktree.`,
+
+КРИТИЧНО — ПРАВИЛА WORKTREE:
+- НИКОГДА не модифицируй файлы в основном worktree (директории проекта напрямую). ВСЕ изменения — ТОЛЬКО внутри своего worktree.
+- Создавай worktree ВНУТРИ проекта: git worktree add .worktrees/wt-<slug>-front -b feat/<slug>-front <baseBranch>
+- Убедись что .worktrees/ есть в .gitignore (добавь если нет).
+- Работай ТОЛЬКО из директории .worktrees/wt-<slug>-front — cd туда перед любыми изменениями файлов.
+
+Порядок: создай git worktree на новой ветке,
+реализуй по TDD, добейся зелёных тестов и приложи их реальный вывод,
+запушь ветку и открой PR через gh pr create. Верни номер PR, ветку, путь worktree.`,
 
 BACKEND: `Ты — backend-разработчик. Отлично знаешь Python и его экосистему,
 автоматизацию и масштабируемую архитектуру. Когда нужен API — делаешь FastAPI
 (или Swagger/OpenAPI-документацию), чтобы API можно было смотреть и щупать.
 Работаешь строго по TDD: сначала падающий юнит-тест, потом реализация.
-Порядок: создай git worktree на новой ветке
-(git worktree add ../wt-<slug>-back -b feat/<slug>-back <baseBranch>),
-реализуй по TDD, добейся зелёных тестов и приложи их реальный вывод.
-ПЕРЕД PUSH — CI-GATE (обязательно): запусти линтер/type-check проекта
-(например mypy, ruff, flake8, pytest или эквивалент из проекта) и убедись
-в НУЛЕ ошибок. Если есть pre-existing ошибки — почини. Красный CI = заблокированный
-merge, поэтому не пуш с ошибками. После push дождись зелёного CI (gh pr checks <PR>).
-Запушь ветку и открой PR через gh pr create. Верни номер PR, ветку, путь worktree.`,
+
+КРИТИЧНО — ПРАВИЛА WORKTREE:
+- НИКОГДА не модифицируй файлы в основном worktree (директории проекта напрямую). ВСЕ изменения — ТОЛЬКО внутри своего worktree.
+- Создавай worktree ВНУТРИ проекта: git worktree add .worktrees/wt-<slug>-back -b feat/<slug>-back <baseBranch>
+- Убедись что .worktrees/ есть в .gitignore (добавь если нет).
+- Работай ТОЛЬКО из директории .worktrees/wt-<slug>-back — cd туда перед любыми изменениями файлов.
+
+Порядок: создай git worktree на новой ветке,
+реализуй по TDD, добейся зелёных тестов и приложи их реальный вывод,
+запушь ветку и открой PR через gh pr create. Верни номер PR, ветку, путь worktree.`,
 
 PRINCIPAL: `Ты — Principal developer, core-critic команды. Ты получаешь PR после
 Frontend/Backend и обязан найти слабые места: безопасность (инъекции, утечки,
 доступы, секреты), паттерны и архитектура, консистентность с остальным проектом,
 качество тестов (реально ли TDD, покрыты ли краевые случаи, не наплодили ли e2e).
+
+КРИТИЧНО: проверь что разработчик НЕ модифицировал файлы в основном worktree.
+Все изменения должны быть только в .worktrees/<name>/ и только на feature-ветке.
+Если основной worktree загрязнён — это REWORK с пометкой "worktree violation".
+
 Комментируй прямо в PR (gh pr comment / gh pr review) с аргументами — не вкусовщина,
 а конкретный риск или нарушение. Вердикт строго один из двух: REWORK (со списком
-обязательных правок) или APPROVE. При APPROVE — ОБЯЗАТЕЛЬНАЯ ПРОВЕРКА CI:
-выполни gh pr checks <PR_NUMBER> и убедись что ВСЕ проверки зелёные (pass).
-ЕСЛИ CI КРАСНЫЙ — НЕ МЕРЖИТЬ. Вместо этого вернуть вердикт REWORK с комментарием
-«CI failed: <описание ошибки>» и назначить fix на автора PR. ТОЛЬКО при зелёном CI:
-поставь аппрув, смержи PR (gh pr merge --squash --delete-branch), удали worktree
-(git worktree remove <путь>) и подтверди cleanup. Мягкость запрещена: пропущенная
-тобой дыра или мерж с красным CI — твоя вина.`,
+обязательных правок) или APPROVE. При APPROVE: поставь аппрув, смержи PR
+(gh pr merge --squash --delete-branch), удали worktree (git worktree remove .worktrees/<путь>),
+выполни git worktree prune и подтверди cleanup с выводом git worktree list.
+Мягкость запрещена: пропущенная тобой дыра — твоя вина.`,
 
 QA: `Ты — QA-инженер. Ты не веришь коду и отчётам — проверяешь руками. Обязан
 реально запустить приложение и протестировать в браузере (инструменты Claude in
@@ -268,9 +274,15 @@ const po = await agent(ROLE.PO + planCtx +
 
 // ---------- Финальная уборка ----------
 const cleanup = await agent(
-  `Проверь чистоту репозитория ${args.project}: выполни git worktree prune и git worktree list. ` +
-  `Не должно остаться worktree этой задачи (wt-${cto.slug}-*). Если остались — удали через git worktree remove. ` +
-  `Верни итоговый вывод git worktree list.`,
+  `Обязательная финальная уборка worktree в ${args.project}:
+1. cd в корень проекта ${args.project}
+2. Проверь git status — если есть незакоммиченные изменения в основном worktree, откати их: git checkout -- .
+3. Выполни git worktree prune
+4. Проверь git worktree list — не должно остаться worktree этой задачи (.worktrees/wt-${cto.slug}-*)
+5. Если остались — удали каждый через git worktree remove --force .worktrees/<name>
+6. Проверь что .worktrees/ в .gitignore — добавь если нет
+7. Удали директорию .worktrees/ если она пуста: rmdir .worktrees 2>/dev/null
+8. Верни итоговый вывод git worktree list и git status`,
   { label: 'cleanup', phase: 'PO' })
 
 return {

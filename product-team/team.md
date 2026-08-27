@@ -47,13 +47,13 @@ Workflow({
 Следи за прогрессом между фазами. Если воркфлоу вернул `status: BLOCKED` — доложи
 пользователю, где и почему застряло, и не пытайся молча продолжать.
 
-## ПРАВИЛО CI (абсолютное, без исключений)
+## КРИТИЧНЫЕ ПРАВИЛА WORKTREE
 
-НЕ МЕРЖИТЬ PR с красным CI. Это правило действует на ВСЕХ проектах:
-- Разработчики (Frontend/Backend) обязаны запустить lint/type-check ПЕРЕД push
-- Principal обязан проверить `gh pr checks` ПЕРЕД merge
-- Если CI красный — REWORK, не APPROVE. Сначала fix, потом merge.
-- Это правило невозможно обойти. Мерж с красным CI = провал команды.
+1. **НИКОГДА не модифицируй файлы в основном worktree (main).** Все изменения — ТОЛЬКО в отдельном worktree на feature-ветке.
+2. **Worktree создаются ВНУТРИ проекта:** `git worktree add .worktrees/<name> -b feat/<name> <baseBranch>`. Директория `.worktrees/` должна быть в `.gitignore`.
+3. **После merge PR — ОБЯЗАТЕЛЬНО удали worktree:** `git worktree remove .worktrees/<name>` + `git worktree prune`.
+4. **При любом завершении (успех, ошибка, BLOCKED)** — проверь `git worktree list` и удали все worktree этой задачи.
+5. **Перед началом работы** — проверь нет ли "грязных" файлов в основном worktree (`git status` в корне проекта). Если есть — `git checkout -- .` перед началом.
 
 ## ШАГ 3 — ОТЧЁТ
 

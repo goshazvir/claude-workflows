@@ -1,0 +1,90 @@
+// Harness: runs product-team.js with mocked workflow globals to validate
+// syntax, DAG scheduling, ledger completeness and prompt sizes.
+import fs from 'node:fs'
+
+const src = fs.readFileSync(new URL('./product-team.js', import.meta.url), 'utf8')
+const body = src.replace(/^export const meta = /m, 'const meta = ')
+
+const scenario = process.argv[2] || 'happy'
+
+const calls = []
+let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? 'be-schema' : null
+
+function mkAgent() {
+  return async function agent(prompt, opts = {}) {
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length })
+    const l = opts.label || ''
+    if (l === 'CTO') return {
+      slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
+      routing: { needsBA: true, needsDesigner: true },
+      subtasks: [
+        { id: 'be-schema', role: 'backend', title: 'schema', what: 'make schema', paths: ['db/'], dependsOn: [], criteria: [1] },
+        { id: 'be-api', role: 'backend', title: 'api', what: 'make api', paths: ['api/'], dependsOn: ['be-schema'], criteria: [2] },
+        { id: 'fe-list', role: 'frontend', title: 'list', what: 'make list', paths: ['ui/list'], dependsOn: ['be-api'], criteria: [3] },
+        { id: 'fe-chart', role: 'frontend', title: 'chart', what: 'make chart', paths: ['ui/chart'], dependsOn: ['be-api'], criteria: [3] },
+        { id: 'fe-nav', role: 'frontend', title: 'nav', what: 'nav entry', paths: ['ui/nav'], dependsOn: [], criteria: [] },
+        { id: 'ghost', role: 'backend', title: 'ghost', what: 'x', paths: [], dependsOn: ['nope'], criteria: [] },
+        { id: 'cyc-a', role: 'backend', title: 'A', what: 'x', paths: [], dependsOn: ['cyc-b'], criteria: [] },
+        { id: 'cyc-b', role: 'backend', title: 'B', what: 'x', paths: [], dependsOn: ['cyc-a'], criteria: [] },
+      ],
+    }
+    if (l === 'BA') return {
+      approach: 'ok',
+      // BA drops one silently (cyc-b) and forgets fe-nav -> must be rescued
+      subtasks: [
+        { id: 'be-schema', role: 'backend', title: 'schema', what: 'make schema', paths: ['db/'], dependsOn: [], criteria: [1] },
+        { id: 'be-api', role: 'backend', title: 'api', what: 'make api', paths: ['api/'], dependsOn: ['be-schema'], criteria: [2] },
+        { id: 'fe-list', role: 'frontend', title: 'list', what: 'make list', paths: ['ui/list'], dependsOn: ['be-api'], criteria: [3] },
+        { id: 'fe-chart', role: 'frontend', title: 'chart', what: 'make chart', paths: ['ui/chart'], dependsOn: ['be-api'], criteria: [3] },
+        { id: 'ghost', role: 'backend', title: 'ghost', what: 'x', paths: [], dependsOn: ['nope'], criteria: [] },
+        { id: 'cyc-a', role: 'backend', title: 'A', what: 'x', paths: [], dependsOn: ['cyc-b'], criteria: [] },
+        { id: 'cyc-b', role: 'backend', title: 'B', what: 'x', paths: [], dependsOn: ['cyc-a'], criteria: [] },
+      ],
+      dropped: [], gaps: [],
+    }
+    if (l === 'Designer') return { spec: 'S', tokens: 'TK', animations: 'AN' }
+    if (l.startsWith('setup:')) return { merged: true, detail: 'ok' }
+    if (l.startsWith('dev:') || l.startsWith('rework:') || l.startsWith('bugfix:')) {
+      const id = l.split(':').pop()
+      if (devFailFor && id === devFailFor) return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['boom'] }
+      return { done: true, summary: `done ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['f'] }
+    }
+    if (l.startsWith('principal:')) return { verdict: 'APPROVE', comments: [] }
+    if (l.startsWith('integrate:')) return { merged: true, detail: 'merged', conflicts: [] }
+    if (l.startsWith('qa#')) {
+      if (scenario === 'qabug' && l === 'qa#1') {
+        return { passed: false, criteria: [], bugs: [{ title: 'b1', steps: 's', expected: 'e', actual: 'a', severity: 'major', assignee: 'frontend', subtaskId: 'fe-list' }] }
+      }
+      return { passed: true, criteria: [{ criterion: 'c1', status: 'PASS', evidence: 'saw it' }], bugs: [] }
+    }
+    if (l === 'PO') return { criteriaVerdict: 'ok', ux: 'fine', improvements: ['more'] }
+    if (l === 'pr:create') return { pr: 42, url: 'http://x/42' }
+    return { ok: true }
+  }
+}
+
+const globalsSrc = `
+return (async () => {
+${body}
+})()
+`
+
+const logs = []
+const fn = new Function('args', 'agent', 'phase', 'log', 'parallel', 'pipeline', globalsSrc)
+const result = await fn(
+  { brief: 'Сделать раздел Insights', criteria: ['c1', 'c2', 'c3', 'c4'], project: '/repo', baseBranch: 'master', maxParallel: 3 },
+  mkAgent(),
+  p => logs.push(`[phase] ${p}`),
+  m => logs.push(m),
+  async fns => Promise.all(fns.map(f => f())),
+  async (items, a, b) => Promise.all(items.map(async i => b(await a(i), i))),
+)
+
+console.log('--- LOGS ---')
+console.log(logs.join('\n'))
+console.log('--- RESULT ---')
+console.log(JSON.stringify(result, null, 1).slice(0, 2500))
+console.log('--- AGENT CALLS ---', calls.length)
+const devCalls = calls.filter(c => c.label && c.label.startsWith('dev:'))
+console.log('dev prompt chars:', devCalls.map(c => `${c.label}=${c.chars}`).join(' '))
+console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)

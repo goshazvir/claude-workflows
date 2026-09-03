@@ -12,16 +12,43 @@
 | `<name>-prompt.md` | Тот же промпт в чистом виде — вставляется в чат вручную |
 | `<name>-workflow.md` | Полная спецификация: схема взаимодействий, дословные промпты ролей, Workflow-скрипт |
 | `<workflow-name>.js` | Исполняемый Dynamic Workflow: кладётся в `~/.claude/workflows/` → вызывается по `meta.name` |
+| `test-workflow.mjs` | Локальный прогон скрипта с замоканными агентами (без вызова моделей) |
 
 ## Команды
 
-- **[product-team](product-team/)** — виртуальная продуктовая команда из 9 ролей
-  (Director → CTO → BA → Designer → Frontend/Backend → Principal → QA → PO)
-  через Dynamic Workflows: TDD, worktree+PR, ревью- и баг-циклы.
+- **[product-team](product-team/)** — виртуальная продуктовая команда
+  (Director → CTO → BA → Designer → пул Frontend/Backend → Principal → QA → PO)
+  через Dynamic Workflows: TDD, worktree на сабтаск, ревью- и баг-циклы, один PR на задачу.
+
+  **v2 — декомпозиция и масштабирование команды.** CTO режет задачу на сабтаски
+  с зависимостями; сабтаски исполняются волнами — до `maxParallel` (по умолчанию 4)
+  разработчиков одновременно, то есть 2-3 фронта и/или 2-4 бэка параллельно, каждый
+  в своём worktree. Зачем:
+
+  - **токены** — агент видит только своё небольшое ТЗ, общий контракт и короткие
+    сводки зависимостей (а не весь бриф и не чужой код), поэтому его контекст не
+    разрастается и каждый шаг остаётся дешёвым;
+  - **скорость** — независимые сабтаски делаются одновременно, а не по очереди;
+  - **ничего не теряется** — у каждого сабтаска терминальный статус
+    `done` / `failed` / `blocked`, реестр возвращается наружу, и задача считается
+    выполненной, только если закрыты все сабтаски.
+
+  Правило владельца сохранено: **1 задача = 1 worktree-набор = 1 PR**. Ветки
+  сабтасков сливаются в интеграционную ветку `feat/<slug>` локально; единственный
+  PR создаётся в конце, после QA и PO.
 
 ## Установка команды на машину
 
 ```bash
 cp product-team/team.md ~/.claude/commands/team.md              # появится /team
 cp product-team/product-team.js ~/.claude/workflows/product-team.js  # зарегистрирует воркфлоу product-team
+```
+
+## Проверка воркфлоу без запуска агентов
+
+```bash
+node product-team/test-workflow.mjs happy     # успешный прогон → DONE + один PR
+node product-team/test-workflow.mjs devfail   # разработчик не закончил → сабтаск failed → BLOCKED
+node product-team/test-workflow.mjs depfail   # провалилась зависимость → зависимые blocked, не потеряны
+node product-team/test-workflow.mjs qabug     # QA нашёл баг → параллельный фикс → merge → ретест
 ```

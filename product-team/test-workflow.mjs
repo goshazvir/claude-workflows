@@ -12,10 +12,15 @@ let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? '
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации') })
     const l = opts.label || ''
     if (l === 'CTO') return {
       slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
+      // scenario 'nodocs': CTO skips context7 — the run must warn, not pretend it checked
+      docsChecked: scenario === 'nodocs' ? [] : [
+        { library: 'Next.js 15.2', findings: 'app router: use server actions, getServerSideProps is legacy' },
+        { library: 'Supabase JS 2.45', findings: 'auth.getSession is deprecated in favour of getUser on the server' },
+      ],
       routing: { needsBA: true, needsDesigner: true },
       subtasks: [
         { id: 'be-schema', role: 'backend', title: 'schema', what: 'make schema', paths: ['db/'], dependsOn: [], criteria: [1] },
@@ -88,6 +93,27 @@ console.log('--- AGENT CALLS ---', calls.length)
 const devCalls = calls.filter(c => c.label && c.label.startsWith('dev:'))
 console.log('dev prompt chars:', devCalls.map(c => `${c.label}=${c.chars}`).join(' '))
 console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)
+
+// Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,
+// иначе чтение доков ни на что не влияет — план знает, а исполнитель нет.
+const devPrompts = calls.filter(c => c.label && (c.label.startsWith('dev:') || c.label.startsWith('bugfix:')))
+const warned = logs.some(l => String(l).includes('НЕ отчитался о чтении документации'))
+if (scenario === 'nodocs') {
+  if (!warned) {
+    console.log('FAIL: CTO не вернул docsChecked, но прогон об этом не предупредил')
+    process.exitCode = 1
+  } else {
+    console.log('--- DOCS --- пустой docsChecked → предупреждение в логе: ok')
+  }
+} else {
+  const missing = devPrompts.filter(c => !c.hasDocs).map(c => c.label)
+  if (warned || missing.length) {
+    console.log('FAIL: выводы context7 не доехали до разработчиков:', missing.join(', ') || '(ложное предупреждение в логе)')
+    process.exitCode = 1
+  } else {
+    console.log(`--- DOCS --- выводы context7 в паспорте у всех ${devPrompts.length} исполнител(ей): ok`)
+  }
+}
 
 // Маршрутизация по моделям: вызов без model означал бы тихий откат на модель
 // сессии — ровно та ошибка, ради которой пиннинг и вводился.

@@ -5,7 +5,7 @@ export const meta = {
   whenToUse:
     'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort? }',
   models:
-    'CTO, BA, Designer, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus-5-5).',
+    'CTO, BA, Designer, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'тех-план + декомпозиция на сабтаски с зависимостями' },
     { title: 'BA', detail: 'уточнение декомпозиции (если нужно)' },
@@ -77,7 +77,7 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // апгрейд обернулся бы тихой деградацией. Поэтому effort задаётся явно.
 //
 // Director — это НЕ роль внутри воркфлоу: это сессия Claude Code, которая
-// вызывает /team. Его модель задаётся снаружи: claude --model opus-5-5.
+// вызывает /team. Его модель задаётся снаружи: claude --model opus.
 //
 // Переопределяется из args.models / args.effort, например:
 //   models: { QA: 'claude-opus-5-5' }, effort: { CTO: 'max' }

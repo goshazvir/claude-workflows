@@ -17,6 +17,8 @@ function mkAgent() {
     if (l === 'CTO') return {
       slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
       // scenario 'nodocs': CTO skips context7 — the run must warn, not pretend it checked
+      systemModel: scenario === 'nomodel' ? '' : 'UI -> API -> insights_daily; aggregator writes insights_daily',
+      modelFindings: scenario === 'nomodel' ? '' : 'модель вскрыла, что в insights_daily никто не пишет — добавлен сабтаск агрегатора',
       docsChecked: scenario === 'nodocs' ? [] : [
         { library: 'Next.js 15.2', findings: 'app router: use server actions, getServerSideProps is legacy' },
         { library: 'Supabase JS 2.45', findings: 'auth.getSession is deprecated in favour of getUser on the server' },
@@ -93,6 +95,25 @@ console.log('--- AGENT CALLS ---', calls.length)
 const devCalls = calls.filter(c => c.label && c.label.startsWith('dev:'))
 console.log('dev prompt chars:', devCalls.map(c => `${c.label}=${c.chars}`).join(' '))
 console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)
+
+// Модель задачи: приём живёт в промпте, проверить его качество нельзя — но
+// владелец обязан ВИДЕТЬ в логе, сработал он или нет. Молчаливое отсутствие
+// следа означало бы, что шаг можно тихо пропустить.
+const modelLogged = logs.some(l => String(l).includes('выписал задачу как узлы и связи'))
+const modelMissWarned = logs.some(l => String(l).includes('не выписал модель задачи'))
+if (scenario === 'nomodel') {
+  if (!modelMissWarned) {
+    console.log('FAIL: systemModel пуст, но прогон об этом не предупредил')
+    process.exitCode = 1
+  } else {
+    console.log('--- MODEL --- пустой systemModel → предупреждение в логе: ok')
+  }
+} else if (!modelLogged) {
+  console.log('FAIL: CTO вернул systemModel, но в логе нет следа о модели задачи')
+  process.exitCode = 1
+} else {
+  console.log('--- MODEL --- модель задачи и её находки записаны в лог: ok')
+}
 
 // Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,
 // иначе чтение доков ни на что не влияет — план знает, а исполнитель нет.

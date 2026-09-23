@@ -3,9 +3,9 @@ export const meta = {
   description:
     'Виртуальная команда: CTO декомпозирует задачу на сабтаски с зависимостями, пул Frontend/Backend исполняет их волнами параллельно (2-4 одновременно), Principal ревьюит каждый сабтаск, QA и PO закрывают задачу',
   whenToUse:
-    'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models? }',
+    'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort? }',
   models:
-    'CTO — Fable 5.1; BA, Designer, Principal — Opus 5; Frontend, Backend, QA, PO — Sonnet 5. Переопределяется через args.models. Director — это сама сессия /team: его модель задаётся снаружи (claude --model fable).',
+    'CTO, BA, Designer, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus-5-5).',
   phases: [
     { title: 'CTO', detail: 'тех-план + декомпозиция на сабтаски с зависимостями' },
     { title: 'BA', detail: 'уточнение декомпозиции (если нужно)' },
@@ -58,30 +58,59 @@ const clip = (s, n) => {
 }
 const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), 300)
 
-// ---------- МОДЕЛИ ПО РОЛЯМ ----------
+// ---------- МОДЕЛИ И EFFORT ПО РОЛЯМ ----------
 // Дорогая модель там, где решение стоит дорого (архитектура, декомпозиция,
 // ревью), дешёвая и быстрая — там, где работа механическая и объёмная
 // (написание кода по готовому ТЗ, прогон тестов). Плохая декомпозиция от
 // слабой модели множится на всех разработчиков сразу, поэтому на CTO не
 // экономим; разработчик же получает узкий сабтаск с готовым контрактом.
 //
-// Director — это НЕ роль внутри воркфлоу: это сессия Claude Code, которая
-// вызывает /team. Его модель задаётся снаружи: claude --model fable.
+// ПОЧЕМУ OPUS 5.5, А НЕ FABLE 5.1 НА ВЕРХНИХ РОЛЯХ. Opus 5.5 (22.09.2026)
+// обгоняет Fable 5.1 на агентных и кодовых бенчмарках и при этом стоит
+// $4/$20 против $10/$50 — дешевле на 60% и быстрее. Более сильная модель,
+// которая ещё и дешевле, снимает сам компромисс: верхние роли ставим на неё.
+// Fable 5.1 остаётся доступен через args.models, если захочется сравнить.
 //
-// Переопределяется из args.models, например: { CTO: 'opus', QA: 'haiku' }.
+// EFFORT — ОБЯЗАТЕЛЕН, И ЭТО ЛОВУШКА. У Opus 5.5 дефолтный effort понижен до
+// 'medium' (у Opus 5 был 'high'). Молча положившись на дефолт, мы получили бы
+// на архитектуре и ревью МЕНЬШЕ размышления, чем на старой модели, — то есть
+// апгрейд обернулся бы тихой деградацией. Поэтому effort задаётся явно.
+//
+// Director — это НЕ роль внутри воркфлоу: это сессия Claude Code, которая
+// вызывает /team. Его модель задаётся снаружи: claude --model opus-5-5.
+//
+// Переопределяется из args.models / args.effort, например:
+//   models: { QA: 'claude-opus-5-5' }, effort: { CTO: 'max' }
+const TOP = 'claude-opus-5-5'      // сильнейшая публичная модель на сегодня
+const FAST = 'claude-sonnet-5'     // исполнение по готовому ТЗ
+
 const DEFAULT_MODELS = {
-  CTO: 'claude-fable-5-1',   // архитектура + нарезка сабтасков — цена ошибки максимальна
-  BA: 'claude-opus-5',       // дыры в критериях, пересечения по файлам
-  DESIGNER: 'claude-opus-5', // вкус и структурность спеки; Fable здесь не окупается
-  PRINCIPAL: 'claude-opus-5',// ревью каждого сабтаска — ловит то, что пропустил dev
-  FRONTEND: 'claude-sonnet-5',
-  BACKEND: 'claude-sonnet-5',
-  QA: 'claude-sonnet-5',
-  PO: 'claude-sonnet-5',
-  UTIL: 'claude-sonnet-5',   // git-операции: интеграция веток, PR, cleanup
+  CTO: TOP,        // архитектура + нарезка сабтасков — цена ошибки максимальна
+  BA: TOP,         // дыры в критериях, пересечения по файлам, честность зависимостей
+  DESIGNER: TOP,   // вкус и структурность спеки
+  PRINCIPAL: TOP,  // ревью каждого сабтаска — ловит то, что пропустил исполнитель
+  FRONTEND: FAST,
+  BACKEND: FAST,
+  QA: FAST,
+  PO: FAST,
+  UTIL: FAST,      // git-операции: интеграция веток, PR, cleanup
+}
+// Шкала: low | medium | high | xhigh | max
+const DEFAULT_EFFORT = {
+  CTO: 'max',        // один вызов на всю задачу — экономить тут бессмысленно
+  BA: 'high',
+  DESIGNER: 'high',
+  PRINCIPAL: 'high', // ревью на низком effort пропускает ровно то, ради чего затевалось
+  FRONTEND: 'high',
+  BACKEND: 'high',
+  QA: 'high',
+  PO: 'medium',
+  UTIL: 'low',       // git-команды по готовому плану
 }
 const MODELS = { ...DEFAULT_MODELS, ...(ARGS.models && typeof ARGS.models === 'object' ? ARGS.models : {}) }
+const EFFORT = { ...DEFAULT_EFFORT, ...(ARGS.effort && typeof ARGS.effort === 'object' ? ARGS.effort : {}) }
 const M = role => MODELS[role] || DEFAULT_MODELS.UTIL
+const E = role => EFFORT[role] || DEFAULT_EFFORT.UTIL
 
 // Единая точка вызова агента: пустой результат/исключение не роняют весь
 // воркфлоу и не «теряют» сабтаск — он получает свой честный статус.
@@ -350,7 +379,7 @@ const FULL_CTX = `\n\n=== КОНТЕКСТ ЗАДАЧИ ===\nПроект: ${PRO
 // ---------- ФАЗА: CTO ----------
 phase('CTO')
 log('CTO изучает репозиторий, готовит тех-план и режет задачу на сабтаски')
-const cto = await run(ROLE.CTO + FULL_CTX, { schema: TECH_PLAN, label: 'CTO', phase: 'CTO', model: M('CTO') })
+const cto = await run(ROLE.CTO + FULL_CTX, { schema: TECH_PLAN, label: 'CTO', phase: 'CTO', model: M('CTO'), effort: E('CTO') })
 if (!cto) return { status: 'BLOCKED', where: 'CTO', detail: 'CTO не вернул тех-план — задача не начата' }
 
 const SLUG = String(cto.slug || 'task').replace(/[^a-zA-Z0-9-]/g, '-').replace(/-+/g, '-').slice(0, 40) || 'task'
@@ -365,7 +394,7 @@ if (cto.routing && cto.routing.needsBA) {
     ROLE.BA + FULL_CTX +
     `\n\nТЕХ-ПЛАН от CTO:\nАрхитектура: ${clip(cto.architecture, 2500)}\nТест-план: ${clip(cto.testPlan, 1200)}\nКонтракт API: ${clip(cto.apiContract || '-', 1500)}` +
     `\n\nДЕКОМПОЗИЦИЯ ОТ CTO (её и надо довести до ума):\n${JSON.stringify(cto.subtasks || [], null, 1)}`,
-    { schema: PLAN, label: 'BA', phase: 'BA', model: M('BA') })
+    { schema: PLAN, label: 'BA', phase: 'BA', model: M('BA'), effort: E('BA') })
 } else { log('CTO решил: задача простая, BA пропускаем') }
 
 // ---------- Сборка и валидация DAG сабтасков ----------
@@ -454,7 +483,7 @@ if (cto.routing && cto.routing.needsDesigner && frontCount > 0) {
     ROLE.DESIGNER + FULL_CTX +
     `\n\nАрхитектура: ${clip(cto.architecture, 2000)}` +
     `\n\nUI-сабтаски, которые будут собирать параллельно:\n${subtasks.filter(t => t.role === 'frontend').map(t => `- [${t.id}] ${t.title}`).join('\n')}`,
-    { schema: DESIGN_SPEC, label: 'Designer', phase: 'Design', model: M('DESIGNER') })
+    { schema: DESIGN_SPEC, label: 'Designer', phase: 'Design', model: M('DESIGNER'), effort: E('DESIGNER') })
 } else { log('UI-работ нет, Designer пропускаем') }
 
 const DESIGN_BLOCK = design
@@ -495,7 +524,7 @@ const prep = await run(
 6) Убедись, что строка .worktrees/ есть в .gitignore; если нет — добавь, закоммить и запушь в ${INTEGRATION_BRANCH}
 7) git checkout ${BASE}
 Верни merged=true, если интеграционная ветка существует и запушена.`,
-  { schema: INTEGRATION, label: 'setup:integration-branch', phase: 'Develop', model: M('UTIL') })
+  { schema: INTEGRATION, label: 'setup:integration-branch', phase: 'Develop', model: M('UTIL'), effort: E('UTIL') })
 if (!prep || !prep.merged) {
   return { status: 'BLOCKED', where: 'Develop', detail: `не удалось создать интеграционную ветку ${INTEGRATION_BRANCH}: ${oneLine(prep && prep.detail)}` }
 }
@@ -550,7 +579,7 @@ async function reviewSubtask(t, dev) {
       `\nИзменённые файлы (со слов автора): ${(current.filesChanged || []).join(', ') || '-'}` +
       `\nВывод тестов автора:\n${clip(current.testOutput, 3000)}` +
       `\nСмотри реальный диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${e.branch}`,
-      { schema: REVIEW, label: `principal:${t.id}#${round}`, phase: 'Review', model: M('PRINCIPAL') })
+      { schema: REVIEW, label: `principal:${t.id}#${round}`, phase: 'Review', model: M('PRINCIPAL'), effort: E('PRINCIPAL') })
     if (!review) { log(`Principal: ревью ${t.id} (раунд ${round}) не вернуло результат — считаю раунд неудачным`); continue }
     if (review.verdict === 'APPROVE') return { ok: true, dev: current }
     log(`Principal: REWORK по сабтаску ${t.id}, раунд ${round}: ${(review.comments || []).slice(0, 3).map(oneLine).join(' | ')}`)
@@ -558,7 +587,7 @@ async function reviewSubtask(t, dev) {
     const fixed = await run(
       devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же TDD:\n` +
         (review.comments || []).map(c => '- ' + c).join('\n')),
-      { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+      { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
     if (!fixed) return { ok: false, dev: current, comments: ['разработчик не вернул результат доработки'] }
     current = fixed
   }
@@ -579,7 +608,7 @@ async function integrate(t) {
 4) git push origin ${INTEGRATION_BRANCH}
 5) git worktree remove ${e.worktree} --force ; git worktree prune ; git branch -d ${e.branch} (ветка уже слита; если git ругается — оставь как есть и упомяни в detail)
 merged=true только если ветка сабтаска действительно слита в ${INTEGRATION_BRANCH} и запушена.`,
-    { schema: INTEGRATION, label: `integrate:${t.id}`, phase: 'Review', model: M('UTIL') })
+    { schema: INTEGRATION, label: `integrate:${t.id}`, phase: 'Review', model: M('UTIL'), effort: E('UTIL') })
 }
 
 // ---------- ФАЗА: Develop — волны параллельных разработчиков ----------
@@ -608,7 +637,7 @@ for (;;) {
   // ревью сабтаска стартует сразу, как только этот разработчик закончил,
   // не дожидаясь остальных.
   const results = await parallel(batch.map(t => async () => {
-    const dev = await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+    const dev = await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
     if (!dev || !dev.done) {
       return { t, ok: false, reason: dev ? `разработчик не закончил: ${(dev.blockers || []).map(oneLine).join('; ') || 'без объяснения'}` : 'агент не вернул результат' }
     }
@@ -669,7 +698,7 @@ const QA_CTX = FULL_CTX +
 let qa = null
 for (let round = 1; round <= 2; round++) {
   qa = await run(ROLE.QA + QA_CTX + `\n\nРаунд тестирования: ${round}.`,
-    { schema: QA_REPORT, label: `qa#${round}`, phase: 'QA', model: M('QA') })
+    { schema: QA_REPORT, label: `qa#${round}`, phase: 'QA', model: M('QA'), effort: E('QA') })
   if (!qa) { log(`QA: раунд ${round} не вернул отчёт`); continue }
   if (qa.passed) { log(`QA: раунд ${round} — все критерии PASS`); break }
   const bugs = Array.isArray(qa.bugs) ? qa.bugs : []
@@ -690,12 +719,12 @@ for (let round = 1; round <= 2; round++) {
         `\n\nВетка: ${branch}\nWorktree: ${worktree}` +
         worktreeRules(branch, worktree) +
         `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`,
-        { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+        { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND') })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(
         ROLE.PRINCIPAL + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
         `\nБаг: ${bug.title}\nСводка автора: ${oneLine(dev.summary)}\nТесты:\n${clip(dev.testOutput, 2000)}`,
-        { schema: REVIEW, label: `principal:${fixId}`, phase: 'QA', model: M('PRINCIPAL') })
+        { schema: REVIEW, label: `principal:${fixId}`, phase: 'QA', model: M('PRINCIPAL'), effort: E('PRINCIPAL') })
       if (!review || review.verdict !== 'APPROVE') return { bug, fixed: false, detail: 'ревью баг-фикса не пройдено', branch, worktree }
       return { bug, fixed: true, branch, worktree }
     }))
@@ -710,7 +739,7 @@ for (let round = 1; round <= 2; round++) {
 3) прогони тесты проекта, приложи вывод в detail
 4) git push origin ${INTEGRATION_BRANCH}
 5) git worktree remove ${f.worktree} --force ; git worktree prune ; git branch -d ${f.branch}`,
-        { schema: INTEGRATION, label: `integrate:${f.branch}`, phase: 'QA', model: M('UTIL') })
+        { schema: INTEGRATION, label: `integrate:${f.branch}`, phase: 'QA', model: M('UTIL'), effort: E('UTIL') })
       log(integ && integ.merged ? `Баг-фикс влит: ${oneLine(f.bug.title)}` : `Баг-фикс НЕ влит: ${oneLine(f.bug.title)} — ${oneLine(integ && integ.detail)}`)
     }
   }
@@ -730,7 +759,7 @@ phase('PO')
 const po = await run(ROLE.PO + FULL_CTX +
   `\n\nОтчёт QA (все критерии PASS):\n` +
   (qa.criteria || []).map(c => `${c.status}: ${c.criterion} — ${oneLine(c.evidence)}`).join('\n'),
-  { schema: PO_VERDICT, label: 'PO', phase: 'PO', model: M('PO') })
+  { schema: PO_VERDICT, label: 'PO', phase: 'PO', model: M('PO'), effort: E('PO') })
 
 // ---------- Единственный PR задачи ----------
 const prBody = [
@@ -750,7 +779,7 @@ const prResult = await run(
 
 Текст описания PR:
 ${clip(prBody, 6000)}`,
-  { schema: PR_RESULT, label: 'pr:create', phase: 'PO', model: M('UTIL') })
+  { schema: PR_RESULT, label: 'pr:create', phase: 'PO', model: M('UTIL'), effort: E('UTIL') })
 
 // Слияние итогового PR и уборка выполняются отдельным механическим шагом
 // (не текстом внутри ролевого промпта — такая формулировка ранее триггерила
@@ -764,7 +793,7 @@ if (prResult && prResult.pr) {
 3) git worktree prune
 4) git worktree list
 5) git status --short`,
-    { label: `finalize:${prResult.pr}`, phase: 'PO', model: M('UTIL') })
+    { label: `finalize:${prResult.pr}`, phase: 'PO', model: M('UTIL'), effort: E('UTIL') })
 } else {
   log('PR не создан — итоговое слияние не выполняется, ветка задачи остаётся на месте')
 }
@@ -779,7 +808,7 @@ const cleanup = await run(
 5) убедись, что .worktrees/ есть в .gitignore
 6) rmdir .worktrees 2>/dev/null (если пуста)
 7) верни итоговый вывод git worktree list и git status --short`,
-  { label: 'cleanup', phase: 'PO', model: M('UTIL') })
+  { label: 'cleanup', phase: 'PO', model: M('UTIL'), effort: E('UTIL') })
 
 return {
   status: 'DONE',

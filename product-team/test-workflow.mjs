@@ -12,7 +12,7 @@ let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? '
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort })
     const l = opts.label || ''
     if (l === 'CTO') return {
       slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
@@ -91,13 +91,13 @@ console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)
 
 // Маршрутизация по моделям: вызов без model означал бы тихий откат на модель
 // сессии — ровно та ошибка, ради которой пиннинг и вводился.
-const noModel = calls.filter(c => !c.model)
+const noModel = calls.filter(c => !c.model || !c.effort)
 if (noModel.length) {
-  console.log('FAIL: вызовы без модели:', noModel.map(c => c.label).join(', '))
+  console.log('FAIL: вызовы без модели/effort:', noModel.map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   process.exitCode = 1
 } else {
   const byModel = {}
-  for (const c of calls) (byModel[c.model] ||= []).push(c.label)
+  for (const c of calls) (byModel[`${c.model} effort=${c.effort}`] ||= []).push(c.label)
   console.log('--- MODEL ROUTING ---')
   for (const [m, labels] of Object.entries(byModel)) {
     console.log(`  ${m} (${labels.length}): ${[...new Set(labels.map(l => l.split(':')[0].split('#')[0]))].join(', ')}`)

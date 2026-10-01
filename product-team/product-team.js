@@ -660,10 +660,13 @@ function devPrompt(t, extraTail = '') {
     extraTail
 }
 
+// Owner's call: 2-4 review rounds are normal; stop and explain after 5.
+const REVIEW_ROUNDS = 5
+
 async function reviewSubtask(t, dev) {
   const e = ledger.get(t.id)
   let current = dev
-  for (let round = 1; round <= 2; round++) {
+  for (let round = 1; round <= REVIEW_ROUNDS; round++) {
     e.reviewRounds = round
     const review = await run(
       ROLE.PRINCIPAL +
@@ -678,7 +681,7 @@ async function reviewSubtask(t, dev) {
     if (!review) { log(`Principal: ревью ${t.id} (раунд ${round}) не вернуло результат — считаю раунд неудачным`); continue }
     if (review.verdict === 'APPROVE') return { ok: true, dev: current }
     log(`Principal: REWORK по сабтаску ${t.id}, раунд ${round}: ${(review.comments || []).slice(0, 3).map(oneLine).join(' | ')}`)
-    if (round === 2) return { ok: false, dev: current, comments: review.comments || [] }
+    if (round === REVIEW_ROUNDS) return { ok: false, dev: current, comments: review.comments || [] }
     const fixed = await run(
       devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же TDD:\n` +
         (review.comments || []).map(c => '- ' + c).join('\n')),
@@ -686,7 +689,7 @@ async function reviewSubtask(t, dev) {
     if (!fixed) return { ok: false, dev: current, comments: ['разработчик не вернул результат доработки'] }
     current = fixed
   }
-  return { ok: false, dev: current, comments: ['исчерпаны 2 раунда ревью'] }
+  return { ok: false, dev: current, comments: [`исчерпаны ${REVIEW_ROUNDS} раундов ревью`] }
 }
 
 // Слияния в интеграционную ветку выполняются ПОСЛЕДОВАТЕЛЬНО: два параллельных

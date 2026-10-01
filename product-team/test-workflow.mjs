@@ -56,7 +56,16 @@ function mkAgent() {
       if (devFailFor && id === devFailFor) return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['boom'] }
       return { done: true, summary: `done ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['f'] }
     }
-    if (l.startsWith('principal:')) return { verdict: 'APPROVE', comments: [] }
+    if (l.startsWith('principal:')) {
+      // scenario 'rework4': first subtask needs 4 REWORK rounds before APPROVE (limit is 5)
+      // scenario 'rework5': first subtask never approved -> must fail after round 5
+      const m = l.match(/^principal:([^#]+)#(\d+)$/)
+      if (m && m[1] === 'be-schema') {
+        const round = Number(m[2])
+        if (scenario === 'rework5' || (scenario === 'rework4' && round <= 4)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
+      }
+      return { verdict: 'APPROVE', comments: [] }
+    }
     if (l.startsWith('integrate:')) return { merged: true, detail: 'merged', conflicts: [] }
     if (l.startsWith('qa#')) {
       if (scenario === 'qabug' && l === 'qa#1') {

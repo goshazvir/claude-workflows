@@ -9,11 +9,26 @@ const scenario = process.argv[2] || 'happy'
 
 const calls = []
 let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? 'be-schema' : null
+// scenario 'design': CTO режет задачу на designer-сабтаски — они обязаны уйти
+// на Fable 5.1 с effort max, с промптом дизайнера, а не разработчика.
+const DESIGN_SCENARIO = scenario === 'design'
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации') })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск') })
     const l = opts.label || ''
+    if (l === 'CTO' && DESIGN_SCENARIO) return {
+      slug: 'design', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
+      systemModel: 'research -> 5 directions -> owner pick', modelFindings: 'направления независимы — одна волна',
+      docsChecked: [{ library: 'Next.js 16', findings: 'static export' }],
+      routing: { needsBA: false, needsDesigner: false },
+      subtasks: [
+        { id: 'research', role: 'designer', title: 'research', what: 'research dossier', paths: ['design/research/'], dependsOn: [], criteria: [1] },
+        { id: 'dir-1', role: 'designer', title: 'direction 1', what: 'direction 1', paths: ['design/d1/'], dependsOn: ['research'], criteria: [2] },
+        { id: 'dir-2', role: 'designer', title: 'direction 2', what: 'direction 2', paths: ['design/d2/'], dependsOn: ['research'], criteria: [2] },
+        { id: 'compare', role: 'designer', title: 'comparison', what: 'compare', paths: ['design/compare.md'], dependsOn: ['dir-1', 'dir-2'], criteria: [3] },
+      ],
+    }
     if (l === 'CTO') return {
       slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
       // scenario 'nodocs': CTO skips context7 — the run must warn, not pretend it checked
@@ -60,6 +75,8 @@ function mkAgent() {
       // scenario 'rework4': first subtask needs 4 REWORK rounds before APPROVE (limit is 5)
       // scenario 'rework5': first subtask never approved -> must fail after round 5
       const m = l.match(/^principal:([^#]+)#(\d+)$/)
+      // scenario 'design': dir-1 gets one REWORK round, so the designer rework path is exercised
+      if (DESIGN_SCENARIO && m && m[1] === 'dir-1' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['contrast table missing'] }
       if (m && m[1] === 'be-schema') {
         const round = Number(m[2])
         if (scenario === 'rework5' || (scenario === 'rework4' && round <= 4)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
@@ -68,6 +85,9 @@ function mkAgent() {
     }
     if (l.startsWith('integrate:')) return { merged: true, detail: 'merged', conflicts: [] }
     if (l.startsWith('qa#')) {
+      if (DESIGN_SCENARIO && l === 'qa#1') {
+        return { passed: false, criteria: [], bugs: [{ title: 'b-design', steps: 's', expected: 'e', actual: 'a', severity: 'major', assignee: 'designer', subtaskId: 'dir-2' }] }
+      }
       if (scenario === 'qabug' && l === 'qa#1') {
         return { passed: false, criteria: [], bugs: [{ title: 'b1', steps: 's', expected: 'e', actual: 'a', severity: 'major', assignee: 'frontend', subtaskId: 'fe-list' }] }
       }
@@ -104,6 +124,34 @@ console.log('--- AGENT CALLS ---', calls.length)
 const devCalls = calls.filter(c => c.label && c.label.startsWith('dev:'))
 console.log('dev prompt chars:', devCalls.map(c => `${c.label}=${c.chars}`).join(' '))
 console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)
+
+// Итоговый PR не мержится без явного autoMerge: шаг finalize (gh pr merge)
+// в обычном прогоне — нарушение правила владельца.
+const finalizeCalls = calls.filter(c => c.label && c.label.startsWith('finalize:'))
+if (finalizeCalls.length) {
+  console.log('FAIL: finalize (gh pr merge) вызван без args.autoMerge:', finalizeCalls.map(c => c.label).join(', '))
+  process.exitCode = 1
+} else if (result && result.pr) {
+  console.log('--- MERGE --- PR создан и оставлен открытым (autoMerge не задан): ok')
+}
+
+// Дизайн на Fable 5.1 Max: каждый designer-вызов (dev/rework/bugfix) должен
+// уйти на claude-fable-5-1 с effort max и с промптом дизайнера.
+const designerCalls = calls.filter(c => c.label && (c.label.startsWith('dev:designer:') || c.label.startsWith('bugfix:designer:') || (DESIGN_SCENARIO && c.label.startsWith('rework:'))))
+if (DESIGN_SCENARIO) {
+  const bad = designerCalls.filter(c => c.model !== 'claude-fable-5-1' || c.effort !== 'max' || !c.isDesignerPrompt)
+  if (!designerCalls.length || bad.length) {
+    console.log('FAIL: designer-сабтаски не на Fable 5.1 Max или не с промптом дизайнера:', (bad.length ? bad : [{ label: 'нет designer-вызовов' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort},designerPrompt=${c.isDesignerPrompt})`).join(', '))
+    process.exitCode = 1
+  } else {
+    console.log(`--- DESIGN --- ${designerCalls.length} designer-вызов(ов) на claude-fable-5-1 effort=max с промптом дизайнера: ok`)
+  }
+}
+const designerSpec = calls.find(c => c.label === 'Designer')
+if (designerSpec && (designerSpec.model !== 'claude-fable-5-1' || designerSpec.effort !== 'max')) {
+  console.log(`FAIL: дизайн-спека не на Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
+  process.exitCode = 1
+}
 
 // Модель задачи: приём живёт в промпте, проверить его качество нельзя — но
 // владелец обязан ВИДЕТЬ в логе, сработал он или нет. Молчаливое отсутствие

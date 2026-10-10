@@ -3,9 +3,9 @@ export const meta = {
   description:
     'Виртуальная команда: CTO декомпозирует задачу на сабтаски с зависимостями, пул Frontend/Backend исполняет их волнами параллельно (2-4 одновременно), Principal ревьюит каждый сабтаск, QA и PO закрывают задачу',
   whenToUse:
-    'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort? }',
+    'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }',
   models:
-    'CTO, BA, Designer, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
+    'Designer (спека и дизайн-сабтаски) — Fable 5.1 на effort max; CTO, BA, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'тех-план + декомпозиция на сабтаски с зависимостями' },
     { title: 'BA', detail: 'уточнение декомпозиции (если нужно)' },
@@ -18,7 +18,7 @@ export const meta = {
 }
 
 // ============================================================
-// args = { brief, criteria: [..], project, baseBranch, maxParallel? }
+// args = { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }
 //
 // ЗАЧЕМ ЭТА ВЕРСИЯ (v2):
 //  1) ЭКОНОМИЯ ТОКЕНОВ. Раньше один разработчик тащил всю задачу целиком:
@@ -71,6 +71,14 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // которая ещё и дешевле, снимает сам компромисс: верхние роли ставим на неё.
 // Fable 5.1 остаётся доступен через args.models, если захочется сравнить.
 //
+// ИСКЛЮЧЕНИЕ — ДИЗАЙН: FABLE 5.1 НА MAX. Решение владельца (10.10.2026): весь
+// дизайн — и дизайн-спека, и дизайн-сабтаски (исследование, направления,
+// прототипы) — делается на Fable 5.1 с effort max. Вкус и визуальная
+// самопроверка решают здесь больше, чем цена токена: Fable 5.1 сам смотрит
+// на свои страницы (vision) и сверяет их с целью. Max выбран осознанно,
+// несмотря на совет Anthropic начинать с high: дизайн-сабтаск — это
+// исследование и много файлов, а не один длинный ответ.
+//
 // EFFORT — ОБЯЗАТЕЛЕН, И ЭТО ЛОВУШКА. У Opus 5.5 дефолтный effort понижен до
 // 'medium' (у Opus 5 был 'high'). Молча положившись на дефолт, мы получили бы
 // на архитектуре и ревью МЕНЬШЕ размышления, чем на старой модели, — то есть
@@ -83,11 +91,12 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 //   models: { QA: 'claude-opus-5-5' }, effort: { CTO: 'max' }
 const TOP = 'claude-opus-5-5'      // сильнейшая публичная модель на сегодня
 const FAST = 'claude-sonnet-5'     // исполнение по готовому ТЗ
+const DESIGN = 'claude-fable-5-1'  // дизайн: решение владельца, см. выше
 
 const DEFAULT_MODELS = {
   CTO: TOP,        // архитектура + нарезка сабтасков — цена ошибки максимальна
   BA: TOP,         // дыры в критериях, пересечения по файлам, честность зависимостей
-  DESIGNER: TOP,   // вкус и структурность спеки
+  DESIGNER: DESIGN, // вкус, визуальная самопроверка; спека И дизайн-сабтаски
   PRINCIPAL: TOP,  // ревью каждого сабтаска — ловит то, что пропустил исполнитель
   FRONTEND: FAST,
   BACKEND: FAST,
@@ -99,7 +108,7 @@ const DEFAULT_MODELS = {
 const DEFAULT_EFFORT = {
   CTO: 'max',        // один вызов на всю задачу — экономить тут бессмысленно
   BA: 'high',
-  DESIGNER: 'high',
+  DESIGNER: 'max',   // решение владельца: дизайн на Fable 5.1 Max
   PRINCIPAL: 'high', // ревью на низком effort пропускает ровно то, ради чего затевалось
   FRONTEND: 'high',
   BACKEND: 'high',
@@ -111,6 +120,11 @@ const MODELS = { ...DEFAULT_MODELS, ...(ARGS.models && typeof ARGS.models === 'o
 const EFFORT = { ...DEFAULT_EFFORT, ...(ARGS.effort && typeof ARGS.effort === 'object' ? ARGS.effort : {}) }
 const M = role => MODELS[role] || DEFAULT_MODELS.UTIL
 const E = role => EFFORT[role] || DEFAULT_EFFORT.UTIL
+// Роль сабтаска → ключ модели/effort и ролевой промпт исполнителя.
+const ROLE_KEY = r => (r === 'frontend' ? 'FRONTEND' : r === 'designer' ? 'DESIGNER' : 'BACKEND')
+// Итоговый PR по умолчанию НЕ мержится: его мержит владелец. Автослияние —
+// только по явному args.autoMerge === true.
+const AUTO_MERGE = ARGS.autoMerge === true
 
 // Единая точка вызова агента: пустой результат/исключение не роняют весь
 // воркфлоу и не «теряют» сабтаск — он получает свой честный статус.
@@ -175,9 +189,14 @@ graph.json нет — работай обычными инструментами
 недоступен или не знает библиотеку — не выдумывай: так и напиши в рисках, что
 решение принято по памяти и требует проверки.
 
-ТВОЙ ГЛАВНЫЙ АРТЕФАКТ — ДЕКОМПОЗИЦИЯ. Задачу будет исполнять ПУЛ разработчиков:
-несколько фронтендеров и бэкендеров работают ОДНОВРЕМЕННО, каждый в своём git
+ТВОЙ ГЛАВНЫЙ АРТЕФАКТ — ДЕКОМПОЗИЦИЯ. Задачу будет исполнять ПУЛ исполнителей:
+несколько фронтендеров, бэкендеров и дизайнеров работают ОДНОВРЕМЕННО, каждый в своём git
 worktree, каждый видит ТОЛЬКО свой сабтаск (не весь бриф и не чужие сабтаски).
+Роли сабтасков: frontend, backend и designer. designer — дизайн-работа, результат
+которой — файлы в репозитории (исследование, дизайн-направления, HTML-прототипы,
+дизайн-система, креативы); она исполняется на модели дизайнера (Fable 5.1, effort max).
+Если задача целиком дизайнерская — режь её на designer-сабтаски; независимые
+дизайн-направления — отдельные сабтаски одной волны с непересекающимися папками.
 Поэтому нарежь работу на сабтаски так, чтобы:
 - каждый сабтаск был самодостаточен: разработчик по его тексту начинает писать
   код без вопросов и без чтения остального плана;
@@ -265,6 +284,23 @@ DESIGNER: `Ты — сильный современный продуктовый
 должна быть единым источником правды по токенам и компонентам, иначе получится
 разъезжающийся UI.`,
 
+DESIGNER_DEV: `Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,
+и сейчас ты исполняешь ОДИН дизайн-сабтаск: исследование, дизайн-направление,
+прототип, дизайн-систему или креативы. Ты делаешь стильно, а не «AI-дизайн»:
+никаких дефолтных градиентов, шаблонных карточек, одинаковых закруглений и
+центрированных героев с тремя карточками. Твой результат — файлы в репозитории
+(HTML-прототипы, md, изображения), которые можно открыть и проверить, а не
+описание того, что могло бы быть.
+
+Работаешь по тем же правилам, что разработчики: свой worktree, своя ветка, только
+своя зона файлов. Вместо юнит-тестов — проверка глазами и инструментами: открой
+каждую свою страницу в настоящем браузере (Claude in Chrome / Playwright —
+подгрузи через ToolSearch) на всех ширинах, которые требует сабтаск, сделай
+скриншоты, посмотри на них сам и исправь то, что выглядит плохо; посчитай
+контраст своих цветовых пар и всё, что сабтаск требует измерить. Красота — не
+повод нарушить контентные правила задачи: факты, тексты и запреты из брифа
+сабтаска обязательны.`,
+
 FRONTEND: `Ты — frontend-разработчик. Стек: Next.js, React, TypeScript, Zustand,
 Redux, Tailwind; базы — Postgres, Supabase. Работаешь строго по TDD: сначала
 падающий юнит-тест, потом реализация; юнит-тесты активно, e2e не плодишь.
@@ -320,7 +356,7 @@ criterion, отмечая PASS/FAIL с доказательством (что и
 разработчиков вместе; отдельно проверь стыки между их частями (данные ходят
 end-to-end, состояния не рассинхронены, ничего не потеряно на границе фронт↔бэк).
 Найдя баг, заведи баг-репорт: шаги воспроизведения, ожидаемое/фактическое,
-серьёзность — и назначь на роль (frontend/backend), указав id сабтаска, в зоне
+серьёзность — и назначь на роль (frontend/backend/designer), указав id сабтаска, в зоне
 которого баг, если он определим. Если всё зелёное — задача уходит PO.`,
 
 PO: `Ты — Product Owner. Смотришь на результат глазами пользователя: выполняет ли
@@ -336,7 +372,7 @@ const SUBTASK_ITEM = {
   required: ['id', 'role', 'title', 'what'],
   properties: {
     id: { type: 'string', description: 'короткий стабильный id, напр. "be-schema", "fe-list". Только латиница, цифры и дефис' },
-    role: { enum: ['frontend', 'backend'], description: 'кто исполняет сабтаск' },
+    role: { enum: ['frontend', 'backend', 'designer'], description: 'кто исполняет сабтаск. designer — дизайн-работа (исследование, направления, прототипы, дизайн-система, креативы), исполняется на модели дизайнера' },
     title: { type: 'string', description: 'одна строка — что это за кусок работы' },
     what: { type: 'string', description: 'самодостаточное ТЗ: что сделать, где, что считается готовым. Разработчик видит ТОЛЬКО этот текст и общий контракт — не ссылайся на «пункт выше»' },
     paths: { type: 'array', items: { type: 'string' }, description: 'файлы/директории, которые правит этот сабтаск — его зона ответственности' },
@@ -409,7 +445,7 @@ const DEV_RESULT = {
     summary: { type: 'string', description: '2-4 предложения: что именно ты сделал и что теперь доступно другим (имена экспортов, эндпоинтов, таблиц). Этот текст увидят зависимые сабтаски ВМЕСТО чтения твоего кода — будь конкретен' },
     branch: { type: 'string' },
     worktree: { type: 'string' },
-    testOutput: { type: 'string', description: 'реальный вывод прогона тестов' },
+    testOutput: { type: 'string', description: 'реальный вывод прогона тестов; для designer — реальный вывод проверок (пути к скриншотам по ширинам, таблица контраста, размеры файлов)' },
     filesChanged: { type: 'array', items: { type: 'string' } },
     blockers: { type: 'array', items: { type: 'string' }, description: 'что помешало (если done=false) — конкретно' },
   },
@@ -434,7 +470,7 @@ const QA_REPORT = { type: 'object', required: ['passed', 'criteria', 'bugs'],
       properties: { title: { type: 'string' }, steps: { type: 'string' },
         expected: { type: 'string' }, actual: { type: 'string' },
         severity: { enum: ['critical', 'major', 'minor'] },
-        assignee: { enum: ['frontend', 'backend'] },
+        assignee: { enum: ['frontend', 'backend', 'designer'] },
         subtaskId: { type: 'string', description: 'id сабтаска, в зоне которого баг (если определим)' } } } } } }
 
 const PO_VERDICT = { type: 'object', required: ['criteriaVerdict', 'ux', 'improvements'],
@@ -497,7 +533,7 @@ function normalizeSubtasks(list) {
   for (const raw of Array.isArray(list) ? list : []) {
     if (!raw || typeof raw !== 'object') continue
     const id = String(raw.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40)
-    const role = raw.role === 'frontend' || raw.role === 'backend' ? raw.role : null
+    const role = raw.role === 'frontend' || raw.role === 'backend' || raw.role === 'designer' ? raw.role : null
     const what = String(raw.what || '').trim()
     if (!id || !role || !what || seen.has(id)) continue
     seen.add(id)
@@ -560,7 +596,9 @@ if (!subtasks.length) {
 const byId = new Map(subtasks.map(t => [t.id, t]))
 const frontCount = subtasks.filter(t => t.role === 'frontend').length
 const backCount = subtasks.filter(t => t.role === 'backend').length
-log(`Декомпозиция: ${subtasks.length} сабтаск(ов) — frontend ${frontCount}, backend ${backCount}. Параллельно исполняем до ${MAX_PARALLEL} одновременно.`)
+const designCount = subtasks.filter(t => t.role === 'designer').length
+log(`Декомпозиция: ${subtasks.length} сабтаск(ов) — frontend ${frontCount}, backend ${backCount}, designer ${designCount}. Параллельно исполняем до ${MAX_PARALLEL} одновременно.`)
+if (designCount) log(`Дизайн-сабтаски исполняются на ${M('DESIGNER')} с effort ${E('DESIGNER')}`)
 
 // Непокрытые критерии — не блокер, но владелец должен об этом узнать.
 const coveredCrit = new Set(subtasks.flatMap(t => t.criteria))
@@ -577,6 +615,8 @@ if (cto.routing && cto.routing.needsDesigner && frontCount > 0) {
     `\n\nАрхитектура: ${clip(cto.architecture, 2000)}` +
     `\n\nUI-сабтаски, которые будут собирать параллельно:\n${subtasks.filter(t => t.role === 'frontend').map(t => `- [${t.id}] ${t.title}`).join('\n')}`,
     { schema: DESIGN_SPEC, label: 'Designer', phase: 'Design', model: M('DESIGNER'), effort: E('DESIGNER') })
+} else if (designCount) {
+  log('Дизайн идёт сабтасками designer — отдельная дизайн-спека не нужна')
 } else { log('UI-работ нет, Designer пропускаем') }
 
 const DESIGN_BLOCK = design
@@ -648,15 +688,18 @@ function devPrompt(t, extraTail = '') {
   const critText = t.criteria.length
     ? `\nAcceptance criteria, которые закрывает твой сабтаск:\n${t.criteria.map(n => `${n}. ${CRITERIA[n - 1] || '(нет текста)'}`).join('\n')}`
     : ''
-  return (t.role === 'frontend' ? ROLE.FRONTEND : ROLE.BACKEND) +
+  return (t.role === 'frontend' ? ROLE.FRONTEND : t.role === 'designer' ? ROLE.DESIGNER_DEV : ROLE.BACKEND) +
     DEV_COMMON + (t.role === 'frontend' ? DESIGN_BLOCK : '') + depContext(t) +
     `\n\n=== ТВОЙ САБТАСК [${t.id}] ===\n${t.title}\n\n${t.what}` +
     (t.paths.length ? `\n\nТвоя зона файлов: ${t.paths.join(', ')}` : '') +
     critText +
     `\n\nВетка: ${e.branch}\nWorktree: ${e.worktree}` +
     worktreeRules(e.branch, e.worktree) +
-    `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
-Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.` +
+    (t.role === 'designer'
+      ? `\n\nПорядок: создай worktree и ветку, сделай работу, проверь её в настоящем браузере на всех требуемых ширинах (скриншоты + твой взгляд), приложи РЕАЛЬНЫЙ вывод проверок в testOutput, закоммить и запушь ветку.
+Верни done=true только если файлы реально созданы, открыты в браузере и проверены. В summary напиши, что именно лежит в твоей зоне (пути к главным файлам) — по этой сводке будут работать зависимые сабтаски.`
+      : `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
+Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.`) +
     extraTail
 }
 
@@ -668,8 +711,11 @@ async function reviewSubtask(t, dev) {
   let current = dev
   for (let round = 1; round <= REVIEW_ROUNDS; round++) {
     e.reviewRounds = round
+    const designNote = t.role === 'designer'
+      ? `\n\nЭТО ДИЗАЙН-САБТАСК: ревьюишь не код, а результат. Открой его страницы в настоящем браузере на ширинах, которые требует сабтаск, посмотри на скриншоты и проверь по тексту сабтаска: всё ли сдано, соблюдены ли контентные правила и запреты задачи, проходит ли контраст, нет ли шаблонного «AI-дизайна». TDD не требуй — требуй реальных проверок в testOutput.`
+      : ''
     const review = await run(
-      ROLE.PRINCIPAL +
+      ROLE.PRINCIPAL + designNote +
       `\n\nПроект: ${PROJECT}. Интеграционная ветка задачи: ${INTEGRATION_BRANCH}.` +
       `\nНА РЕВЬЮ САБТАСК [${t.id}] «${t.title}» (роль: ${t.role}).\nЧто требовалось:\n${clip(t.what, 2500)}` +
       (t.paths.length ? `\nРазрешённая зона файлов: ${t.paths.join(', ')}` : '') +
@@ -683,9 +729,9 @@ async function reviewSubtask(t, dev) {
     log(`Principal: REWORK по сабтаску ${t.id}, раунд ${round}: ${(review.comments || []).slice(0, 3).map(oneLine).join(' | ')}`)
     if (round === REVIEW_ROUNDS) return { ok: false, dev: current, comments: review.comments || [] }
     const fixed = await run(
-      devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же TDD:\n` +
+      devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же порядком проверки:\n` +
         (review.comments || []).map(c => '- ' + c).join('\n')),
-      { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+      { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
     if (!fixed) return { ok: false, dev: current, comments: ['разработчик не вернул результат доработки'] }
     current = fixed
   }
@@ -735,7 +781,7 @@ for (;;) {
   // ревью сабтаска стартует сразу, как только этот разработчик закончил,
   // не дожидаясь остальных.
   const results = await parallel(batch.map(t => async () => {
-    const dev = await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(t.role === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+    const dev = await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
     if (!dev || !dev.done) {
       return { t, ok: false, reason: dev ? `разработчик не закончил: ${(dev.blockers || []).map(oneLine).join('; ') || 'без объяснения'}` : 'агент не вернул результат' }
     }
@@ -810,14 +856,16 @@ for (let round = 1; round <= 2; round++) {
       const branch = `fix/${SLUG}-${fixId}`
       const worktree = `.worktrees/wt-${SLUG}-${fixId}`
       const dev = await run(
-        (bug.assignee === 'frontend' ? ROLE.FRONTEND : ROLE.BACKEND) + DEV_COMMON +
+        (bug.assignee === 'frontend' ? ROLE.FRONTEND : bug.assignee === 'designer' ? ROLE.DESIGNER_DEV : ROLE.BACKEND) + DEV_COMMON +
         (bug.assignee === 'frontend' ? DESIGN_BLOCK : '') +
         (owner ? `\n\nБаг в зоне сабтаска [${owner.id}] «${owner.title}»: ${clip(owner.what, 1200)}` : '') +
         `\n\nБАГ ОТ QA (назначен на тебя): ${bug.title}\nШаги: ${bug.steps}\nОжидалось: ${bug.expected}\nФактически: ${bug.actual}\nСерьёзность: ${bug.severity}` +
         `\n\nВетка: ${branch}\nWorktree: ${worktree}` +
         worktreeRules(branch, worktree) +
-        `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`,
-        { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND'), effort: E(bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND') })
+        (bug.assignee === 'designer'
+          ? `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, исправление, проверка в браузере (скриншоты до/после), коммит, пуш. PR не открывай.`
+          : `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`),
+        { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(
         ROLE.PRINCIPAL + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
@@ -879,11 +927,11 @@ const prResult = await run(
 ${clip(prBody, 6000)}`,
   { schema: PR_RESULT, label: 'pr:create', phase: 'PO', model: M('UTIL'), effort: E('UTIL') })
 
-// Слияние итогового PR и уборка выполняются отдельным механическим шагом
-// (не текстом внутри ролевого промпта — такая формулировка ранее триггерила
-// safety-классификатор). Автономный режим — сознательное решение владельца.
+// Слияние итогового PR — только по явному args.autoMerge === true. По
+// умолчанию PR остаётся открытым: его мержит владелец (правило владельца,
+// 10.10.2026: «никогда не мержить без меня»). Уборка ниже выполняется всегда.
 let finalize = null
-if (prResult && prResult.pr) {
+if (prResult && prResult.pr && AUTO_MERGE) {
   finalize = await run(
     `Выполни последовательно в ${PROJECT} и верни фактический вывод каждой команды:
 1) gh pr merge ${prResult.pr} --squash
@@ -892,6 +940,8 @@ if (prResult && prResult.pr) {
 4) git worktree list
 5) git status --short`,
     { label: `finalize:${prResult.pr}`, phase: 'PO', model: M('UTIL'), effort: E('UTIL') })
+} else if (prResult && prResult.pr) {
+  log(`PR #${prResult.pr} создан и оставлен открытым — его мержит владелец`)
 } else {
   log('PR не создан — итоговое слияние не выполняется, ветка задачи остаётся на месте')
 }
@@ -918,6 +968,7 @@ return {
   techPlan: { architecture: cto.architecture, security: cto.security, tests: cto.testPlan },
   subtasks: ledgerOut(),
   pr: prResult ? prResult.pr : null,
+  autoMerge: AUTO_MERGE,
   finalize,
   qaCriteria: qa.criteria,
   poVerdict: po,

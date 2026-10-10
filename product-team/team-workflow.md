@@ -97,7 +97,7 @@ Claude ДО запуска Workflow. Всё остальное (CTO → … → 
 | Цикл зависимостей `a → b → a` | цикл разрывается + лог; иначе оба сабтаска никогда не стали бы `ready` |
 | Агент вернул `null` / упал | одна повторная попытка, затем сабтаск → `failed` (весь прогон не падает) |
 | Разработчик вернул `done: false` | сабтаск → `failed` с текстом блокеров |
-| 5 раундов ревью без APPROVE | сабтаск → `failed` со списком замечаний |
+| 2 ревью без APPROVE | одна финальная доработка; сабтаск вливается без 3-го ревью, замечания последнего ревью → «Known issues» в PR. Финальная доработка не доделана → `failed` |
 | Merge сабтаска не прошёл | сабтаск → `failed`, интеграционная ветка не ломается |
 | Зависимость сабтаска провалилась | сабтаск → `blocked` с указанием, чего именно не хватило |
 | Acceptance criterion не покрыт ни одним сабтаском | лог + отдельное указание QA проверить его тщательно |
@@ -830,8 +830,11 @@ function devPrompt(t, extraTail = '') {
     extraTail
 }
 
-// Owner's call: 2-4 review rounds are normal; stop and explain after 5.
-const REVIEW_ROUNDS = 5
+// Решение владельца (10.10.2026): не больше 2 ревью на сабтаск — 5 раундов сжигали
+// слишком много токенов. Если 2-е ревью снова REWORK, автор делает одну финальную
+// доработку, и сабтаск вливается без 3-го ревью; замечания последнего ревью уходят
+// в PR в раздел «Known issues» с пометкой «исправлено, повторно не ревьюилось».
+const REVIEW_ROUNDS = 2
 
 async function reviewSubtask(t, dev) {
   const e = ledger.get(t.id)
@@ -854,15 +857,21 @@ async function reviewSubtask(t, dev) {
     if (!review) { log(`Principal: ревью ${t.id} (раунд ${round}) не вернуло результат — считаю раунд неудачным`); continue }
     if (review.verdict === 'APPROVE') return { ok: true, dev: current }
     log(`Principal: REWORK по сабтаску ${t.id}, раунд ${round}: ${(review.comments || []).slice(0, 3).map(oneLine).join(' | ')}`)
-    if (round === REVIEW_ROUNDS) return { ok: false, dev: current, comments: review.comments || [] }
     const fixed = await run(
       devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же порядком проверки:\n` +
         (review.comments || []).map(c => '- ' + c).join('\n')),
       { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
     if (!fixed) return { ok: false, dev: current, comments: ['разработчик не вернул результат доработки'] }
+    if (fixed.done === false) return { ok: false, dev: current, comments: (review.comments || []).concat(['финальная доработка не доведена до конца']) }
     current = fixed
+    if (round === REVIEW_ROUNDS) {
+      // Третьего ревью нет: доработка после последнего ревью вливается как есть.
+      e.knownIssues = `fixed after review ${round}, not re-reviewed: ` + (review.comments || []).map(oneLine).join(' | ')
+      log(`Сабтаск ${t.id}: после ${round}-го ревью доработан и вливается без повторного ревью — замечания уйдут в PR`)
+      return { ok: true, dev: current }
+    }
   }
-  return { ok: false, dev: current, comments: [`исчерпаны ${REVIEW_ROUNDS} раундов ревью`] }
+  return { ok: false, dev: current, comments: [`нет вердикта после ${REVIEW_ROUNDS} раундов ревью`] }
 }
 
 // Слияния в интеграционную ветку выполняются ПОСЛЕДОВАТЕЛЬНО: два параллельных
@@ -945,7 +954,7 @@ for (;;) {
 
 const ledgerOut = () => subtasks.map(t => {
   const e = ledger.get(t.id)
-  return { id: e.id, role: e.role, title: e.title, status: e.status, reviewRounds: e.reviewRounds, note: e.note || undefined }
+  return { id: e.id, role: e.role, title: e.title, status: e.status, reviewRounds: e.reviewRounds, note: e.note || undefined, knownIssues: e.knownIssues ? clip(e.knownIssues, 1500) : undefined }
 })
 
 const unfinished = subtasks.filter(t => ledger.get(t.id).status !== 'done')
@@ -1041,6 +1050,8 @@ const prBody = [
   ...subtasks.map(t => `- [${t.id}] (${t.role}) ${t.title} — ${oneLine(ledger.get(t.id).summary)}`), '',
   `## Acceptance criteria (проверено QA)`,
   ...(qa.criteria || []).map(c => `- ${c.status}: ${c.criterion} — ${oneLine(c.evidence)}`),
+  ...(subtasks.some(t => ledger.get(t.id).knownIssues) ? ['', `## Known issues (fixed after the last review, not re-reviewed)`,
+    ...subtasks.filter(t => ledger.get(t.id).knownIssues).map(t => `- [${t.id}] ${clip(ledger.get(t.id).knownIssues, 2500)}`)] : []),
 ].join('\n')
 
 const prResult = await run(
@@ -1114,7 +1125,7 @@ return {
 - **Масштабирование разработчиков** — планировщик волн: `ready` = сабтаски со всеми `dependsOn` в `done`, батч по `maxParallel`, `parallel()` над батчем; внутри одной ветки исполнения dev → ревью → (последовательный) merge.
 - **Экономия токенов** — разработчик получает `DEV_COMMON` (короткий паспорт задачи) + своё ТЗ + `depContext()` (текстовые сводки зависимостей вместо чтения их кода); длинные поля режутся `clip()`.
 - **Frontend / Backend** — ваши стеки, worktree на сабтаск, TDD, реальный вывод тестов, запрет на PR и на выход за свою зону файлов → `ROLE.FRONTEND` / `ROLE.BACKEND` + `worktreeRules()` + схема `DEV_RESULT`.
-- **Principal** — ревьюит маленький диф одного сабтаска, смотрит реальный `git diff`, ловит `scope violation`, вердикт APPROVE/REWORK, ≤2 раунда; **не мержит сам** (эта формулировка ранее триггерила safety-классификатор) → `reviewSubtask()` + отдельный `integrate()`.
+- **Principal** — ревьюит маленький диф одного сабтаска, смотрит реальный `git diff`, ловит `scope violation`, вердикт APPROVE/REWORK, ≤2 раундов (после 2-го REWORK — финальная доработка и вливание без 3-го ревью, замечания в PR); **не мержит сам** (эта формулировка ранее триггерила safety-классификатор) → `reviewSubtask()` + отдельный `integrate()`.
 - **1 задача = 1 PR** — сабтаски мержатся в `feat/<slug>` локально; `gh pr create` вызывается ровно один раз в фазе PO → шаг `pr:create`. **PR не мержится воркфлоу**: его мержит владелец; шаг `finalize` (`gh pr merge`) выполняется только при явном `args.autoMerge: true`.
 - **QA** — реальный браузер, проверка каждого критерия с доказательством, отдельная проверка стыков между частями разных разработчиков, баги параллельно, баг-цикл ≤2 → фаза QA.
 - **PO** — глазами пользователя, вердикт по критериям, улучшения → `ROLE.PO` + `poVerdict` в результате.

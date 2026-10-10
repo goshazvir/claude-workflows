@@ -9,6 +9,8 @@ const scenario = process.argv[2] || 'happy'
 
 const calls = []
 let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? 'be-schema' : null
+// scenario 'rework2fail': be-schema gets REWORK at both reviews, then its final rework does not finish
+const REWORK2_FAIL = scenario === 'rework2fail'
 // scenario 'design': CTO режет задачу на designer-сабтаски — они обязаны уйти
 // на Fable 5.1 с effort max, с промптом дизайнера, а не разработчика.
 const DESIGN_SCENARIO = scenario === 'design'
@@ -69,17 +71,20 @@ function mkAgent() {
     if (l.startsWith('dev:') || l.startsWith('rework:') || l.startsWith('bugfix:')) {
       const id = l.split(':').pop()
       if (devFailFor && id === devFailFor) return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['boom'] }
+      if (REWORK2_FAIL && l === 'rework:be-schema#2') return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['ran out of time'] }
       return { done: true, summary: `done ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['f'] }
     }
     if (l.startsWith('principal:')) {
-      // scenario 'rework4': first subtask needs 4 REWORK rounds before APPROVE (limit is 5)
-      // scenario 'rework5': first subtask never approved -> must fail after round 5
+      // review limit is 2 (owner, 2026-10-10):
+      // scenario 'rework1': be-schema gets REWORK at review 1, APPROVE at review 2 -> no known issue
+      // scenario 'rework2': be-schema gets REWORK at both reviews -> final rework, merged, no 3rd review, known issue in the PR
+      // scenario 'rework2fail': same, but the final rework does not finish -> failed, dependents blocked
       const m = l.match(/^principal:([^#]+)#(\d+)$/)
       // scenario 'design': dir-1 gets one REWORK round, so the designer rework path is exercised
       if (DESIGN_SCENARIO && m && m[1] === 'dir-1' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['contrast table missing'] }
       if (m && m[1] === 'be-schema') {
         const round = Number(m[2])
-        if (scenario === 'rework5' || (scenario === 'rework4' && round <= 4)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
+        if (scenario === 'rework2' || REWORK2_FAIL || (scenario === 'rework1' && round === 1)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
       }
       return { verdict: 'APPROVE', comments: [] }
     }
@@ -151,6 +156,31 @@ const designerSpec = calls.find(c => c.label === 'Designer')
 if (designerSpec && (designerSpec.model !== 'claude-fable-5-1' || designerSpec.effort !== 'max')) {
   console.log(`FAIL: дизайн-спека не на Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
   process.exitCode = 1
+}
+
+// Лимит ревью = 2 (решение владельца 10.10.2026): третьего ревью нет никогда.
+const third = calls.filter(c => /^principal:[^#]+#([3-9]|\d\d)$/.test(c.label || ''))
+if (third.length) {
+  console.log('FAIL: третье и следующие ревью при лимите 2:', third.map(c => c.label).join(', '))
+  process.exitCode = 1
+}
+const beSchema = (result.subtasks || []).find(s => s.id === 'be-schema')
+if (scenario === 'rework2') {
+  const finalRework = calls.some(c => c.label === 'rework:be-schema#2')
+  const ok = result.status === 'DONE' && finalRework && beSchema && beSchema.status === 'done' && /not re-reviewed/.test(beSchema.knownIssues || '')
+  console.log(ok ? '--- REVIEWS --- 2 REWORK -> финальная доработка -> влит без 3-го ревью, known issue записан: ok'
+                 : `FAIL: rework2 — status=${result.status} finalRework=${finalRework} be-schema=${JSON.stringify(beSchema)}`)
+  if (!ok) process.exitCode = 1
+} else if (scenario === 'rework2fail') {
+  const ok = result.status === 'BLOCKED' && beSchema && beSchema.status === 'failed'
+  console.log(ok ? '--- REVIEWS --- финальная доработка не доделана -> сабтаск failed, задача BLOCKED: ok'
+                 : `FAIL: rework2fail — status=${result.status} be-schema=${JSON.stringify(beSchema)}`)
+  if (!ok) process.exitCode = 1
+} else if (scenario === 'rework1') {
+  const ok = result.status === 'DONE' && beSchema && beSchema.status === 'done' && !beSchema.knownIssues
+  console.log(ok ? '--- REVIEWS --- REWORK на 1-м, APPROVE на 2-м -> влит без known issue: ok'
+                 : `FAIL: rework1 — status=${result.status} be-schema=${JSON.stringify(beSchema)}`)
+  if (!ok) process.exitCode = 1
 }
 
 // Модель задачи: приём живёт в промпте, проверить его качество нельзя — но

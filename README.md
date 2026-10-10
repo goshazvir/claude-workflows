@@ -33,6 +33,11 @@
     `done` / `failed` / `blocked`, реестр возвращается наружу, и задача считается
     выполненной, только если закрыты все сабтаски.
 
+  **Ревью — не больше 2 раундов на сабтаск** (решение владельца, 10.10.2026: 5 раундов
+  сжигали слишком много токенов). Если 2-е ревью снова REWORK, автор делает одну
+  финальную доработку, и сабтаск вливается без 3-го ревью; замечания последнего
+  ревью уходят в PR в раздел «Known issues».
+
   Правило владельца сохранено: **1 задача = 1 worktree-набор = 1 PR**. Ветки
   сабтасков сливаются в интеграционную ветку `feat/<slug>` локально; единственный
   PR создаётся в конце, после QA и PO. **Воркфлоу его не мержит** — мержит
@@ -170,7 +175,11 @@ node product-team/test-workflow.mjs qabug     # QA нашёл баг → пар�
 node product-team/test-workflow.mjs nodocs    # CTO не читал документацию → предупреждение в логе
 node product-team/test-workflow.mjs nomodel   # CTO не выписал модель задачи → предупреждение в логе
 node product-team/test-workflow.mjs design    # designer-сабтаски → Fable 5.1 max, промпт дизайнера, PR не мержится
+node product-team/test-workflow.mjs rework1   # REWORK на 1-м ревью, APPROVE на 2-м → влит без known issue
+node product-team/test-workflow.mjs rework2   # REWORK на обоих ревью → финальная доработка → влит без 3-го ревью, known issue в PR
+node product-team/test-workflow.mjs rework2fail # финальная доработка не доделана → сабтаск failed, задача BLOCKED
 ```
 
 Каждый сценарий также проверяет, что итоговый PR остаётся открытым (нет шага
-`finalize` без `args.autoMerge`), а дизайн-спека, если она есть, идёт на Fable 5.1 max.
+`finalize` без `args.autoMerge`), что третьего ревью не бывает, а дизайн-спека,
+если она есть, идёт на Fable 5.1 max.

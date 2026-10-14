@@ -252,16 +252,16 @@ if (scenario === 'nomodel') {
   console.log('--- MODEL --- модель задачи и её находки записаны в лог: ok')
 }
 
-// Budget rules (owner, 2026-10-14): every executor prompt (dev, rework, bugfix, assist,
-// drawfix) carries them; without the "poll at least every 4 min" rule a wait past the
-// 5-minute cache TTL re-writes the whole context at full price.
-const executors = calls.filter(c => /^(dev:|rework:|bugfix:|assist:|drawfix:)/.test(c.label || ''))
+// Budget rules (owner, 2026-10-14): every agent that runs tools (dev, rework, bugfix,
+// assist, drawfix, the Principal's reviews, QA) carries them; without the "poll every
+// 3-4 min" rule a wait past the 5-minute cache TTL re-writes the whole context at full price.
+const executors = calls.filter(c => /^(dev:|rework:|bugfix:|assist:|drawfix:|principal:|qa#)/.test(c.label || ''))
 const noBudget = executors.filter(c => !c.hasBudget)
 if (!executors.length || noBudget.length) {
-  console.log('FAIL: правила «БЕРЕЖЁМ ЛИМИТ» не у всех исполнителей:', noBudget.map(c => c.label).join(', ') || '(нет вызовов исполнителей)')
+  console.log('FAIL: правила «БЕРЕЖЁМ ЛИМИТ» не у всех агентов:', noBudget.map(c => c.label).join(', ') || '(нет вызовов агентов)')
   process.exitCode = 1
 } else {
-  console.log(`--- BUDGET --- правила «БЕРЕЖЁМ ЛИМИТ» у всех ${executors.length} вызовов исполнителей: ok`)
+  console.log(`--- BUDGET --- правила «БЕРЕЖЁМ ЛИМИТ» у всех ${executors.length} вызовов агентов (исполнители, ревью, QA): ok`)
 }
 
 // Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,

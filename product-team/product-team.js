@@ -727,14 +727,15 @@ const DESIGN_BLOCK = design
 // five directions), hence the rule to read big documents by sections.
 const BUDGET_RULES = `
 
-=== БЕРЕЖЁМ ЛИМИТ (правила для всех исполнителей) ===
+=== БЕРЕЖЁМ ЛИМИТ (правила для всех агентов) ===
 - Ни один вызов инструмента не должен длиться дольше 4 минут. Всё, что дольше
   (сборка, тесты, полный прогон проверок, серия скриншотов), запускай в фоне с
-  выводом в лог-файл и в этом же ходе опрашивай лог отдельными вызовами
-  («sleep 180; tail -n 5 <лог>»), пока не появится строка завершения. Не заканчивай
-  ход и не возвращай результат, пока прогон идёт. Почему: если ты молчишь дольше
-  5 минут, кэш контекста истекает, и следующий шаг заново оплачивает весь
-  контекст по полной цене.
+  выводом в лог-файл и в этом же ходе проверяй лог раз в 3–4 минуты отдельными
+  вызовами («sleep 200; tail -n 5 <лог>» с таймаутом вызова 240000 мс), пока не
+  появится строка завершения. Чаще не проверяй: каждая проверка заново читает весь
+  контекст. Не заканчивай ход и не возвращай результат, пока прогон идёт. Почему:
+  если ты молчишь дольше 5 минут, кэш контекста истекает, и следующий шаг заново
+  оплачивает весь контекст по полной цене.
 - Вывод прогонов держи коротким: в контекст — итог и список провалов, полный отчёт —
   в файл; нужное из него доставай grep'ом. Большие отчёты, логи и JSON целиком не выводи.
 - Большие документы читай по разделам: найди место через grep -n и прочитай этот
@@ -931,7 +932,7 @@ async function reviewSubtask(t, dev) {
         (asList(current.designIssues).length ? `\nПроверки ассистента нашли визуальные проблемы, которые дизайнер не закрыл:\n${asList(current.designIssues).map(x => '- ' + x).join('\n')}` : '')
       : ''
     const review = await run(
-      ROLE.PRINCIPAL + designNote +
+      ROLE.PRINCIPAL + designNote + BUDGET_RULES +
       `\n\nПроект: ${PROJECT}. Интеграционная ветка задачи: ${INTEGRATION_BRANCH}.` +
       `\nНА РЕВЬЮ САБТАСК [${t.id}] «${t.title}» (роль: ${t.role}).\nЧто требовалось:\n${clip(t.what, 2500)}` +
       (t.paths.length ? `\nРазрешённая зона файлов: ${t.paths.join(', ')}` : '') +
@@ -1083,7 +1084,7 @@ const QA_CTX = FULL_CTX +
 
 let qa = null
 for (let round = 1; round <= 2; round++) {
-  qa = await run(ROLE.QA + QA_CTX + `\n\nРаунд тестирования: ${round}.`,
+  qa = await run(ROLE.QA + QA_CTX + BUDGET_RULES + `\n\nРаунд тестирования: ${round}.`,
     { schema: QA_REPORT, label: `qa#${round}`, phase: 'QA', model: M('QA'), effort: E('QA') })
   if (!qa) { log(`QA: раунд ${round} не вернул отчёт`); continue }
   if (qa.passed) { log(`QA: раунд ${round} — все критерии PASS`); break }
@@ -1114,7 +1115,7 @@ for (let round = 1; round <= 2; round++) {
           { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(
-        ROLE.PRINCIPAL + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
+        ROLE.PRINCIPAL + BUDGET_RULES + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
         `\nБаг: ${bug.title}\nСводка автора: ${oneLine(dev.summary)}\nТесты:\n${clip(dev.testOutput, 2000)}`,
         { schema: REVIEW, label: `principal:${fixId}`, phase: 'QA', model: M('PRINCIPAL'), effort: E('PRINCIPAL') })
       if (!review || review.verdict !== 'APPROVE') return { bug, fixed: false, detail: 'ревью баг-фикса не пройдено', branch, worktree }

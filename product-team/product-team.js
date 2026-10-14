@@ -331,6 +331,10 @@ evidence, аудиты, README), полный прогон проверок и �
 Коротко и по делу: ассистент пишет только то, что видит на странице и читает у
 тебя. Найдёт проверка визуальную проблему — она вернётся к тебе.
 
+Читай то, что нужно для рисунка: бриф своего направления, тексты страниц,
+контентные правила, фото и шрифты. Описания инструментов проверок, форматы отчётов
+и доказательств — часть ассистента, их не читай.
+
 Работаешь по тем же правилам, что разработчики: свой worktree, своя ветка, только
 своя зона файлов. Красота — не повод нарушить контентные правила задачи: факты,
 тексты и запреты из брифа сабтаска обязательны.`,
@@ -357,11 +361,9 @@ worktree и оставил тебе заметки. Ты НЕ дизайнер: 
 Всё, что требует изменить внешний вид (провален контраст, переполнение, наложение,
 текст вне сетки, обрезка, некрасиво), НЕ чини: перечисли в designIssues конкретно —
 страница, ширина, что видно, замер. Это вернётся дизайнеру.
-Длинные прогоны (наборы проверок, скриншоты) доводи до конца внутри своего хода:
-запускай их в переднем плане с достаточным таймаутом; если прогон дольше лимита
-инструмента — запусти его в фоне с логом и сам опрашивай лог в переднем плане
-(пауза + проверка) до строки завершения. Никогда не заканчивай ход в ожидании
-фонового процесса и не возвращай результат, пока прогон не закончился.`,
+Длинные прогоны (наборы проверок, скриншоты) доводи до конца внутри своего хода по
+правилам «БЕРЕЖЁМ ЛИМИТ» ниже: в фоне с логом и с опросом лога не реже раза в 4
+минуты. Не возвращай результат, пока прогон не закончился.`,
 
 FRONTEND: `Ты — frontend-разработчик. Стек: Next.js, React, TypeScript, Zustand,
 Redux, Tailwind; базы — Postgres, Supabase. Работаешь строго по TDD: сначала
@@ -714,6 +716,33 @@ const DESIGN_BLOCK = design
   : ''
 
 // Общий «паспорт задачи» для разработчика — намеренно короткий.
+// BUDGET_RULES: spending rules for every executor (owner's decision, 2026-10-14).
+// Measured on the redesign run (directions 01-05, Fable agents): a subagent's prompt
+// cache lives 5 minutes (every cache write there was 5m), and every pause longer than
+// that, usually a wait for a check run, made the next step re-write the whole context
+// at full price: 23 such steps, about 20% of the spend. Polling the log at least every
+// 4 minutes keeps the cache warm: -15% of the spend, recomputed on the same logs. A
+// 1-hour cache for subagents would give only -4% (every write costs more), so polling
+// it is. File reads are the largest share of the context (about 4.2M characters over
+// five directions), hence the rule to read big documents by sections.
+const BUDGET_RULES = `
+
+=== БЕРЕЖЁМ ЛИМИТ (правила для всех агентов) ===
+- Ни один вызов инструмента не должен длиться дольше 4 минут. Всё, что дольше
+  (сборка, тесты, полный прогон проверок, серия скриншотов), запускай в фоне с
+  выводом в лог-файл и в этом же ходе проверяй лог раз в 3–4 минуты отдельными
+  вызовами («sleep 200; tail -n 5 <лог>» с таймаутом вызова 240000 мс), пока не
+  появится строка завершения. Чаще не проверяй: каждая проверка заново читает весь
+  контекст. Не заканчивай ход и не возвращай результат, пока прогон идёт. Почему:
+  если ты молчишь дольше 5 минут, кэш контекста истекает, и следующий шаг заново
+  оплачивает весь контекст по полной цене.
+- Полный набор проверок гоняй один раз — в конце, перед коммитом. Пока правишь,
+  гоняй только то, что затронуто (свою страницу, свою ширину, одну проверку), если
+  инструмент это умеет. Результат сдавай только по последнему полному прогону.
+- Вывод прогонов держи коротким: в контекст — итог и список провалов, полный отчёт —
+  в файл; нужное из него доставай grep'ом. Большие отчёты, логи и JSON целиком не выводи.
+- Большие документы читай по разделам: найди место через grep -n и прочитай этот
+  диапазон. Файл, который уже есть в контексте и не менялся, не перечитывай.`
 const DEV_COMMON = `\n\n=== ПАСПОРТ ЗАДАЧИ (общий для всех разработчиков) ===
 Проект: ${PROJECT}
 Интеграционная ветка задачи: ${INTEGRATION_BRANCH} (ветвись ОТ НЕЁ, а не от ${BASE})
@@ -723,7 +752,7 @@ const DEV_COMMON = `\n\n=== ПАСПОРТ ЗАДАЧИ (общий для вс�
 Конвенции репозитория: ${clip(cto.conventions || '-', 1200)}
 Тест-политика: ${clip(cto.testPlan, 800)}${docsChecked.length ? `
 Проверено по документации (context7) — следуй этому, а не памяти:
-${docsChecked.map(d => `- ${oneLine(d && d.library)}: ${clip(String((d && d.findings) || ''), 400)}`).join('\n')}` : ''}`
+${docsChecked.map(d => `- ${oneLine(d && d.library)}: ${clip(String((d && d.findings) || ''), 400)}`).join('\n')}` : ''}${BUDGET_RULES}`
 
 const worktreeRules = (branch, worktree, existing = false) => `
 КРИТИЧНО — ГРАНИЦЫ РАБОТЫ (рядом с тобой ПРЯМО СЕЙЧАС работают другие разработчики):
@@ -906,7 +935,7 @@ async function reviewSubtask(t, dev) {
         (asList(current.designIssues).length ? `\nПроверки ассистента нашли визуальные проблемы, которые дизайнер не закрыл:\n${asList(current.designIssues).map(x => '- ' + x).join('\n')}` : '')
       : ''
     const review = await run(
-      ROLE.PRINCIPAL + designNote +
+      ROLE.PRINCIPAL + designNote + BUDGET_RULES +
       `\n\nПроект: ${PROJECT}. Интеграционная ветка задачи: ${INTEGRATION_BRANCH}.` +
       `\nНА РЕВЬЮ САБТАСК [${t.id}] «${t.title}» (роль: ${t.role}).\nЧто требовалось:\n${clip(t.what, 2500)}` +
       (t.paths.length ? `\nРазрешённая зона файлов: ${t.paths.join(', ')}` : '') +
@@ -1058,7 +1087,7 @@ const QA_CTX = FULL_CTX +
 
 let qa = null
 for (let round = 1; round <= 2; round++) {
-  qa = await run(ROLE.QA + QA_CTX + `\n\nРаунд тестирования: ${round}.`,
+  qa = await run(ROLE.QA + QA_CTX + BUDGET_RULES + `\n\nРаунд тестирования: ${round}.`,
     { schema: QA_REPORT, label: `qa#${round}`, phase: 'QA', model: M('QA'), effort: E('QA') })
   if (!qa) { log(`QA: раунд ${round} не вернул отчёт`); continue }
   if (qa.passed) { log(`QA: раунд ${round} — все критерии PASS`); break }
@@ -1089,7 +1118,7 @@ for (let round = 1; round <= 2; round++) {
           { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(
-        ROLE.PRINCIPAL + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
+        ROLE.PRINCIPAL + BUDGET_RULES + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +
         `\nБаг: ${bug.title}\nСводка автора: ${oneLine(dev.summary)}\nТесты:\n${clip(dev.testOutput, 2000)}`,
         { schema: REVIEW, label: `principal:${fixId}`, phase: 'QA', model: M('PRINCIPAL'), effort: E('PRINCIPAL') })
       if (!review || review.verdict !== 'APPROVE') return { bug, fixed: false, detail: 'ревью баг-фикса не пройдено', branch, worktree }

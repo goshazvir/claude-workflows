@@ -5,7 +5,7 @@ export const meta = {
   whenToUse:
     'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }',
   models:
-    'Designer (спека и дизайн-сабтаски) — Fable 5.1 на effort max; CTO, BA, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
+    'Designer (спека и рисунок в дизайн-сабтасках) — Fable 5.1 на effort max; ассистент дизайнера (документы, проверки, доказательства, коммит в дизайн-сабтасках) — Sonnet 5; CTO, BA, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'тех-план + декомпозиция на сабтаски с зависимостями' },
     { title: 'BA', detail: 'уточнение декомпозиции (если нужно)' },
@@ -79,6 +79,18 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // несмотря на совет Anthropic начинать с high: дизайн-сабтаск — это
 // исследование и много файлов, а не один длинный ответ.
 //
+// FABLE ONLY DRAWS. Owner's decision (2026-10-14). Measured on the redesign run's
+// logs (directions 01-03, first passes and reworks): about two thirds of Fable's
+// spend went to mechanics — running the check suites and waiting for them,
+// regenerating evidence screenshots and reports, git — while drawing and looking
+// at its own screenshots took about a fifth and documents about 5%. Fable also
+// has its own weekly limit, and the run has already stopped on it. So a design
+// subtask is done by two agents in one worktree: the designer (Fable) draws and
+// looks at the result; the design assistant (Sonnet) writes the documents from
+// the designer's notes and from what is actually drawn, runs every check,
+// regenerates the evidence and commits. Visual problems the checks find are not
+// the assistant's to fix: they go back to the designer for one short pass.
+//
 // EFFORT — ОБЯЗАТЕЛЕН, И ЭТО ЛОВУШКА. У Opus 5.5 дефолтный effort понижен до
 // 'medium' (у Opus 5 был 'high'). Молча положившись на дефолт, мы получили бы
 // на архитектуре и ревью МЕНЬШЕ размышления, чем на старой модели, — то есть
@@ -96,7 +108,8 @@ const DESIGN = 'claude-fable-5-1'  // дизайн: решение владел�
 const DEFAULT_MODELS = {
   CTO: TOP,        // архитектура + нарезка сабтасков — цена ошибки максимальна
   BA: TOP,         // дыры в критериях, пересечения по файлам, честность зависимостей
-  DESIGNER: DESIGN, // вкус, визуальная самопроверка; спека И дизайн-сабтаски
+  DESIGNER: DESIGN, // taste and visual self-check: the design spec and the drawing in design subtasks
+  DESIGN_ASSIST: FAST, // design subtasks: documents, checks, evidence, commit
   PRINCIPAL: TOP,  // ревью каждого сабтаска — ловит то, что пропустил исполнитель
   FRONTEND: FAST,
   BACKEND: FAST,
@@ -109,6 +122,7 @@ const DEFAULT_EFFORT = {
   CTO: 'max',        // один вызов на всю задачу — экономить тут бессмысленно
   BA: 'high',
   DESIGNER: 'max',   // решение владельца: дизайн на Fable 5.1 Max
+  DESIGN_ASSIST: 'high', // its documents go to an Opus review that checks every claim against the page
   PRINCIPAL: 'high', // ревью на низком effort пропускает ровно то, ради чего затевалось
   FRONTEND: 'high',
   BACKEND: 'high',
@@ -194,7 +208,10 @@ graph.json нет — работай обычными инструментами
 worktree, каждый видит ТОЛЬКО свой сабтаск (не весь бриф и не чужие сабтаски).
 Роли сабтасков: frontend, backend и designer. designer — дизайн-работа, результат
 которой — файлы в репозитории (исследование, дизайн-направления, HTML-прототипы,
-дизайн-система, креативы); она исполняется на модели дизайнера (Fable 5.1, effort max).
+дизайн-система, креативы). Её исполняют двое: дизайнер (Fable 5.1, effort max)
+только рисует и смотрит на результат, а ассистент дизайнера (Sonnet 5) пишет
+документы, гоняет проверки, собирает доказательства и коммитит. Поэтому в тексте
+designer-сабтаска раздели, что нужно нарисовать, и какие документы и проверки сдать.
 Если задача целиком дизайнерская — режь её на designer-сабтаски; независимые
 дизайн-направления — отдельные сабтаски одной волны с непересекающимися папками.
 Поэтому нарежь работу на сабтаски так, чтобы:
@@ -289,17 +306,62 @@ DESIGNER_DEV: `Ты — сильный современный продуктов
 прототип, дизайн-систему или креативы. Ты делаешь стильно, а не «AI-дизайн»:
 никаких дефолтных градиентов, шаблонных карточек, одинаковых закруглений и
 центрированных героев с тремя карточками. Твой результат — файлы в репозитории
-(HTML-прототипы, md, изображения), которые можно открыть и проверить, а не
+(HTML-прототипы, стили, изображения), которые можно открыть и проверить, а не
 описание того, что могло бы быть.
 
+ТЫ ТОЛЬКО РИСУЕШЬ (решение владельца). Твоя часть — решения, которым нужен вкус:
+как страница выглядит и ведёт себя и почему. Ты делаешь визуальные файлы (HTML,
+CSS, JS интерфейса, SVG, токены, изображения), открываешь свои страницы в
+настоящем браузере (Claude in Chrome / Playwright — подгрузи через ToolSearch) на
+всех ширинах, которые требует сабтаск, сам смотришь на скриншоты и исправляешь
+то, что выглядит плохо. Быстрые точечные замеры для своих решений (контраст пары
+цветов, нет ли горизонтальной прокрутки на ширине) — можно.
+
+Всё остальное после тебя делает ассистент дизайнера на более дешёвой модели, в
+том же worktree: документы сабтаска (концепция, токены словами, описание хрома,
+evidence, аудиты, README), полный прогон проверок и инструменты для них,
+скриншоты-доказательства и отчёты, цифры, сверка текстов с источником и итоговый
+коммит. Поэтому НЕ пиши эти документы, НЕ гоняй полный набор проверок, НЕ
+пересобирай отчёты и доказательства. Если сабтаск текстовый (исследование,
+сравнение направлений), твоя часть — сами решения (принципы, направления, оценки),
+а оформление, источники и таблицы — у ассистента.
+
+Свои решения передай ассистенту в designNotes: идея, приёмы, почему так, что
+документы должны сказать, что ты сознательно не сделал, какая проверка нужна.
+Коротко и по делу: ассистент пишет только то, что видит на странице и читает у
+тебя. Найдёт проверка визуальную проблему — она вернётся к тебе.
+
 Работаешь по тем же правилам, что разработчики: свой worktree, своя ветка, только
-своя зона файлов. Вместо юнит-тестов — проверка глазами и инструментами: открой
-каждую свою страницу в настоящем браузере (Claude in Chrome / Playwright —
-подгрузи через ToolSearch) на всех ширинах, которые требует сабтаск, сделай
-скриншоты, посмотри на них сам и исправь то, что выглядит плохо; посчитай
-контраст своих цветовых пар и всё, что сабтаск требует измерить. Красота — не
-повод нарушить контентные правила задачи: факты, тексты и запреты из брифа
-сабтаска обязательны.`,
+своя зона файлов. Красота — не повод нарушить контентные правила задачи: факты,
+тексты и запреты из брифа сабтаска обязательны.`,
+
+DESIGN_ASSIST: `Ты — ассистент дизайнера: аккуратный продакшн-инженер дизайн-команды.
+Дизайнер (другая модель) только что сделал визуальную часть сабтаска в этом
+worktree и оставил тебе заметки. Ты НЕ дизайнер: ты не меняешь, как страница
+выглядит и ведёт себя (цвета, шрифты, размеры, отступы, сетка, расположение,
+анимации, изображения), и не принимаешь вкусовых решений. Твоя работа — всё
+остальное, что требует сабтаск:
+- ДОКУМЕНТЫ (концепция, токены, описание хрома, evidence, аудиты, README — что
+  требует ТЗ): пиши по заметкам дизайнера и по тому, что реально отрисовано.
+  Каждое утверждение о странице сверь с самой страницей замером в браузере, а не
+  пересказом заметок. Документ и страница расходятся — прав рисунок, исправь
+  документ. Если же по заметкам дизайнера ошибка именно в рисунке — это designIssues.
+- ПРОВЕРКИ: прогони полный набор, который требует сабтаск (контраст, доступность,
+  переполнение, вес, тексты, ссылки и всё остальное из ТЗ), допиши недостающие
+  проверки и гейты. Механические сбои чини сам: битая ссылка, alt, сломанный
+  скрипт, путь, вес файла, текст, разошедшийся с источником (только возвратом
+  дословного текста).
+- ДОКАЗАТЕЛЬСТВА: скриншоты по ширинам и состояниям, отчёты, цифры в документах
+  пересобери так, чтобы они соответствовали текущему состоянию страниц.
+- ИТОГ: закоммить и запушь ветку.
+Всё, что требует изменить внешний вид (провален контраст, переполнение, наложение,
+текст вне сетки, обрезка, некрасиво), НЕ чини: перечисли в designIssues конкретно —
+страница, ширина, что видно, замер. Это вернётся дизайнеру.
+Длинные прогоны (наборы проверок, скриншоты) доводи до конца внутри своего хода:
+запускай их в переднем плане с достаточным таймаутом; если прогон дольше лимита
+инструмента — запусти его в фоне с логом и сам опрашивай лог в переднем плане
+(пауза + проверка) до строки завершения. Никогда не заканчивай ход в ожидании
+фонового процесса и не возвращай результат, пока прогон не закончился.`,
 
 FRONTEND: `Ты — frontend-разработчик. Стек: Next.js, React, TypeScript, Zustand,
 Redux, Tailwind; базы — Postgres, Supabase. Работаешь строго по TDD: сначала
@@ -451,9 +513,37 @@ const DEV_RESULT = {
   },
 }
 
+// The designer (Fable) returns the drawing and notes, not documents or check runs.
+const DRAW_RESULT = {
+  type: 'object',
+  required: ['done', 'summary', 'branch', 'worktree', 'designNotes'],
+  properties: {
+    done: { type: 'boolean', description: 'true ТОЛЬКО если визуальная часть сделана, ты сам посмотрел её в браузере на всех требуемых ширинах, закоммитил и запушил ветку' },
+    summary: { type: 'string', description: '2-4 предложения: что нарисовано и где лежат главные файлы' },
+    designNotes: { type: 'string', description: 'для ассистента, который напишет документы и прогонит проверки: идея, приёмы, почему так, что документы должны сказать, что сознательно не сделано, какая проверка нужна. Только твои решения: цифры и доказательства соберёт ассистент' },
+    lookedAt: { type: 'string', description: 'какие страницы и ширины ты посмотрел в браузере (пути к своим скриншотам)' },
+    branch: { type: 'string' },
+    worktree: { type: 'string' },
+    filesChanged: { type: 'array', items: { type: 'string' } },
+    blockers: { type: 'array', items: { type: 'string' }, description: 'что помешало (если done=false) — конкретно' },
+  },
+}
+
+// The design assistant (Sonnet) reports like a developer, plus the visual problems it
+// may not fix itself: those go back to the designer.
+const ASSIST_RESULT = {
+  ...DEV_RESULT,
+  properties: {
+    ...DEV_RESULT.properties,
+    done: { type: 'boolean', description: 'true ТОЛЬКО если документы написаны и сверены со страницей, полный набор проверок реально прогнан до конца, доказательства пересобраны, ветка закоммичена и запушена' },
+    designIssues: { type: 'array', items: { type: 'string' }, description: 'визуальные проблемы, которые ты не чинишь сам: страница, ширина, что видно, замер. Пусто, если их нет' },
+  },
+}
+
 const REVIEW = { type: 'object', required: ['verdict', 'comments'],
   properties: { verdict: { enum: ['APPROVE', 'REWORK'] },
-    comments: { type: 'array', items: { type: 'string' } } } }
+    comments: { type: 'array', items: { type: 'string' } },
+    visualComments: { type: 'array', items: { type: 'string' }, description: 'только для дизайн-сабтаска: дословно те замечания из comments, которые требуют изменить внешний вид или поведение страниц (их исправит дизайнер). Документы, проверки и доказательства сюда не входят — их исправит ассистент дизайнера' } } }
 
 const INTEGRATION = { type: 'object', required: ['merged'],
   properties: { merged: { type: 'boolean' }, detail: { type: 'string' },
@@ -598,7 +688,7 @@ const frontCount = subtasks.filter(t => t.role === 'frontend').length
 const backCount = subtasks.filter(t => t.role === 'backend').length
 const designCount = subtasks.filter(t => t.role === 'designer').length
 log(`Декомпозиция: ${subtasks.length} сабтаск(ов) — frontend ${frontCount}, backend ${backCount}, designer ${designCount}. Параллельно исполняем до ${MAX_PARALLEL} одновременно.`)
-if (designCount) log(`Дизайн-сабтаски исполняются на ${M('DESIGNER')} с effort ${E('DESIGNER')}`)
+if (designCount) log(`Дизайн-сабтаски: рисует ${M('DESIGNER')} (effort ${E('DESIGNER')}), документы, проверки и коммит — ассистент дизайнера на ${M('DESIGN_ASSIST')} (effort ${E('DESIGN_ASSIST')})`)
 
 // Непокрытые критерии — не блокер, но владелец должен об этом узнать.
 const coveredCrit = new Set(subtasks.flatMap(t => t.criteria))
@@ -635,11 +725,13 @@ const DEV_COMMON = `\n\n=== ПАСПОРТ ЗАДАЧИ (общий для вс�
 Проверено по документации (context7) — следуй этому, а не памяти:
 ${docsChecked.map(d => `- ${oneLine(d && d.library)}: ${clip(String((d && d.findings) || ''), 400)}`).join('\n')}` : ''}`
 
-const worktreeRules = (branch, worktree) => `
+const worktreeRules = (branch, worktree, existing = false) => `
 КРИТИЧНО — ГРАНИЦЫ РАБОТЫ (рядом с тобой ПРЯМО СЕЙЧАС работают другие разработчики):
 - Никогда не меняй файлы в основной рабочей копии проекта. Только внутри своего worktree.
-- Создай worktree ВНУТРИ проекта, от интеграционной ветки:
-  git worktree add ${worktree} -b ${branch} ${INTEGRATION_BRANCH}
+${existing
+  ? `- Worktree ${worktree} на ветке ${branch} уже создан до тебя: работай в нём, новый не создавай.`
+  : `- Создай worktree ВНУТРИ проекта, от интеграционной ветки:
+  git worktree add ${worktree} -b ${branch} ${INTEGRATION_BRANCH}`}
 - Убедись, что .worktrees/ есть в .gitignore (добавь, если нет).
 - Правь ТОЛЬКО файлы своей зоны (см. «Твоя зона файлов»). Нужен файл вне зоны —
   не трогай его: опиши потребность в blockers. Двое, правящих один файл
@@ -683,24 +775,118 @@ function depContext(t) {
   return `\n\nЧТО УЖЕ ГОТОВО И НА ЧТО ТЫ ОПИРАЕШЬСЯ (эти сабтаски уже влиты в ${INTEGRATION_BRANCH}, читать их код целиком не нужно):\n${lines.join('\n')}`
 }
 
-function devPrompt(t, extraTail = '') {
-  const e = ledger.get(t.id)
+function taskText(t) {
   const critText = t.criteria.length
     ? `\nAcceptance criteria, которые закрывает твой сабтаск:\n${t.criteria.map(n => `${n}. ${CRITERIA[n - 1] || '(нет текста)'}`).join('\n')}`
     : ''
-  return (t.role === 'frontend' ? ROLE.FRONTEND : t.role === 'designer' ? ROLE.DESIGNER_DEV : ROLE.BACKEND) +
-    DEV_COMMON + (t.role === 'frontend' ? DESIGN_BLOCK : '') + depContext(t) +
+  return depContext(t) +
     `\n\n=== ТВОЙ САБТАСК [${t.id}] ===\n${t.title}\n\n${t.what}` +
     (t.paths.length ? `\n\nТвоя зона файлов: ${t.paths.join(', ')}` : '') +
-    critText +
+    critText
+}
+
+function devPrompt(t, extraTail = '') {
+  const e = ledger.get(t.id)
+  return (t.role === 'frontend' ? ROLE.FRONTEND : ROLE.BACKEND) +
+    DEV_COMMON + (t.role === 'frontend' ? DESIGN_BLOCK : '') + taskText(t) +
     `\n\nВетка: ${e.branch}\nWorktree: ${e.worktree}` +
     worktreeRules(e.branch, e.worktree) +
-    (t.role === 'designer'
-      ? `\n\nПорядок: создай worktree и ветку, сделай работу, проверь её в настоящем браузере на всех требуемых ширинах (скриншоты + твой взгляд), приложи РЕАЛЬНЫЙ вывод проверок в testOutput, закоммить и запушь ветку.
-Верни done=true только если файлы реально созданы, открыты в браузере и проверены. В summary напиши, что именно лежит в твоей зоне (пути к главным файлам) — по этой сводке будут работать зависимые сабтаски.`
-      : `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
-Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.`) +
+    `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
+Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.` +
     extraTail
+}
+
+// ---------- Design subtask: Fable draws, the assistant documents and checks ----------
+// Owner's decision (2026-10-14): Fable only draws. One pass of a design subtask is the
+// drawing (Fable, labelled like any step: dev:designer:<id>, rework:<id>#k,
+// bugfix:designer:<fix>), then the assistant in the same worktree (assist:<same tail>):
+// documents, the full check run, evidence, commit. Visual problems the checks find are
+// not the assistant's to fix: they go back to the designer for one short pass
+// (drawfix:<tail>), then the assistant re-checks (assist:<tail>:recheck). Whatever is
+// still open is the reviewer's to see.
+const DESIGN_FIX_PASSES = 1
+const asList = x => (Array.isArray(x) ? x.filter(Boolean).map(String) : [])
+
+// job = { context, branch, worktree, existing }: what the work is and where it lives.
+const designJob = (t, existing = false) => {
+  const e = ledger.get(t.id)
+  return { context: taskText(t), branch: e.branch, worktree: e.worktree, existing }
+}
+
+function drawPrompt(job, tail = '') {
+  return ROLE.DESIGNER_DEV + DEV_COMMON + job.context +
+    `\n\nВетка: ${job.branch}\nWorktree: ${job.worktree}` +
+    worktreeRules(job.branch, job.worktree, job.existing) +
+    `\n\nПорядок: ${job.existing ? 'работай в существующем worktree' : 'создай worktree и ветку'}, сделай визуальную часть, открой свои страницы в настоящем браузере на всех требуемых ширинах и посмотри на них сам, исправь то, что выглядит плохо, закоммить сделанное и запушь ветку.
+Документы, полный прогон проверок, отчёты и доказательства НЕ делай: их после тебя сделает ассистент дизайнера в этом же worktree. Верни done=true, только если визуальная часть сделана, посмотрена тобой в браузере и запушена. В designNotes — твои решения для ассистента.` +
+    tail
+}
+
+function assistPrompt(job, draw, tail = '') {
+  const fromDesigner = draw
+    ? `\n\nЧТО СДЕЛАЛ ДИЗАЙНЕР В ЭТОМ ПРОХОДЕ: ${oneLine(draw.summary)}` +
+      `\nЕго файлы: ${asList(draw.filesChanged).join(', ') || '-'}` +
+      `\nЧто он смотрел в браузере: ${clip(draw.lookedAt || '-', 800)}` +
+      `\nЗАМЕТКИ ДИЗАЙНЕРА (его решения: документы пиши по ним и по самой странице):\n${clip(draw.designNotes || '-', 12000)}`
+    : `\n\nВ этом проходе дизайнер рисунок не менял: всё, что нужно сделать, — в твоей части.`
+  return ROLE.DESIGN_ASSIST + DEV_COMMON + job.context + fromDesigner +
+    `\n\nВетка: ${job.branch}\nWorktree: ${job.worktree}` +
+    worktreeRules(job.branch, job.worktree, true) +
+    `\n\nПорядок: работай в существующем worktree; файлы дизайнера в нём — это работа, ничего из них не откатывай, не удаляй и не переписывай. Напиши документы, прогони полный набор проверок до конца, пересобери доказательства, закоммить и запушь ветку.
+Верни done=true, только если всё это реально сделано. В testOutput — реальный вывод проверок (пути к скриншотам по ширинам, таблица контраста, размеры файлов). В summary — что лежит в зоне сабтаска (пути к главным файлам): по этой сводке будут работать зависимые сабтаски. Визуальные проблемы — в designIssues, сам их не чини.` +
+    tail
+}
+
+// The assistant's step; an unfinished one (done:false: e.g. it stopped while its checks
+// were still running) gets one continuation in the same worktree, so a cheap stall does
+// not fail the subtask or cost a Fable pass.
+async function assistStep(job, draw, tail, label, phase) {
+  const opts = { schema: ASSIST_RESULT, phase, model: M('DESIGN_ASSIST'), effort: E('DESIGN_ASSIST') }
+  const first = await run(assistPrompt(job, draw, tail), { ...opts, label })
+  if (!first || first.done !== false) return first
+  log(`${label}: ассистент не закончил (${asList(first.blockers).map(oneLine).join('; ') || 'без объяснения'}) — одно продолжение`)
+  const next = await run(assistPrompt(job, draw, tail +
+    `\n\nПРОДОЛЖЕНИЕ: прошлый ассистент в этом worktree не закончил. Его итог: ${oneLine(first.summary)}` +
+    `\nЧто ему помешало: ${asList(first.blockers).map(oneLine).join('; ') || '-'}` +
+    `\nСделанное им не переделывай: проверь состояние worktree, доведи оставшееся до конца, закоммить и запушь.`),
+    { ...opts, label: `${label}:cont` })
+  return next || first
+}
+
+// Returns a DEV_RESULT-shaped result (+ designIssues): the review, the integration and
+// the dependent subtasks see it exactly like a developer's result.
+async function designPass(job, { label, phase, drawTail = '', assistTail = '', skipDraw = false }) {
+  const tailId = label.replace(/^(?:dev:designer|bugfix:designer|rework):/, '')
+  const drawnFiles = []
+  let draw = null
+  if (!skipDraw) {
+    draw = await run(drawPrompt(job, drawTail), { schema: DRAW_RESULT, label, phase, model: M('DESIGNER'), effort: E('DESIGNER') })
+    if (!draw) return null
+    if (draw.done === false) {
+      return { done: false, summary: draw.summary || '', branch: draw.branch || job.branch, worktree: draw.worktree || job.worktree,
+        testOutput: '', filesChanged: asList(draw.filesChanged), blockers: asList(draw.blockers).length ? asList(draw.blockers) : ['дизайнер не закончил рисунок'] }
+    }
+    drawnFiles.push(...asList(draw.filesChanged))
+  }
+  const after = { ...job, existing: true }
+  let assist = await assistStep(after, draw, assistTail, `assist:${tailId}`, phase)
+  for (let pass = 1; pass <= DESIGN_FIX_PASSES && assist && assist.done !== false && asList(assist.designIssues).length; pass++) {
+    const issues = asList(assist.designIssues)
+    const n = pass > 1 ? `:${pass}` : ''
+    log(`${tailId}: проверки ассистента нашли визуальные проблемы (${issues.length}) — возвращаю дизайнеру`)
+    const fix = await run(drawPrompt(after,
+      `\n\nПРОВЕРКИ АССИСТЕНТА НАШЛИ ВИЗУАЛЬНЫЕ ПРОБЛЕМЫ. Исправь их в рисунке, в том же worktree и на той же ветке; документы и доказательства не трогай, их обновит ассистент:\n` +
+      issues.map(x => '- ' + x).join('\n')),
+      { schema: DRAW_RESULT, label: `drawfix:${tailId}${n}`, phase, model: M('DESIGNER'), effort: E('DESIGNER') })
+    if (!fix || fix.done === false) { log(`${tailId}: дизайнер не закрыл визуальные проблемы — их увидит ревью`); break }
+    drawnFiles.push(...asList(fix.filesChanged))
+    assist = await assistStep(after, fix,
+      `\n\nПОВТОРНАЯ ПРОВЕРКА: дизайнер поправил рисунок по этим проблемам:\n${issues.map(x => '- ' + x).join('\n')}\n` +
+      `Убедись, что они закрыты, обнови документы и доказательства под исправленный рисунок и прогони полный набор проверок заново.` + assistTail,
+      `assist:${tailId}:recheck${n}`, phase)
+  }
+  if (!assist) return null
+  return { ...assist, filesChanged: [...new Set([...drawnFiles, ...asList(assist.filesChanged)])] }
 }
 
 // Решение владельца (10.10.2026): не больше 2 ревью на сабтаск — 5 раундов сжигали
@@ -715,7 +901,9 @@ async function reviewSubtask(t, dev) {
   for (let round = 1; round <= REVIEW_ROUNDS; round++) {
     e.reviewRounds = round
     const designNote = t.role === 'designer'
-      ? `\n\nЭТО ДИЗАЙН-САБТАСК: ревьюишь не код, а результат. Открой его страницы в настоящем браузере на ширинах, которые требует сабтаск, посмотри на скриншоты и проверь по тексту сабтаска: всё ли сдано, соблюдены ли контентные правила и запреты задачи, проходит ли контраст, нет ли шаблонного «AI-дизайна». TDD не требуй — требуй реальных проверок в testOutput.`
+      ? `\n\nЭТО ДИЗАЙН-САБТАСК: ревьюишь не код, а результат. Открой его страницы в настоящем браузере на ширинах, которые требует сабтаск, посмотри на скриншоты и проверь по тексту сабтаска: всё ли сдано, соблюдены ли контентные правила и запреты задачи, проходит ли контраст, нет ли шаблонного «AI-дизайна». TDD не требуй — требуй реальных проверок в testOutput.` +
+        `\nДизайн-сабтаск исполняют двое: дизайнер рисует, ассистент пишет документы, гоняет проверки и собирает доказательства. При REWORK продублируй в visualComments (дословно) те замечания, которые требуют изменить внешний вид или поведение страниц: их получит дизайнер. Остальные (документы, проверки, гейты, доказательства) получит ассистент.` +
+        (asList(current.designIssues).length ? `\nПроверки ассистента нашли визуальные проблемы, которые дизайнер не закрыл:\n${asList(current.designIssues).map(x => '- ' + x).join('\n')}` : '')
       : ''
     const review = await run(
       ROLE.PRINCIPAL + designNote +
@@ -730,10 +918,28 @@ async function reviewSubtask(t, dev) {
     if (!review) { log(`Principal: ревью ${t.id} (раунд ${round}) не вернуло результат — считаю раунд неудачным`); continue }
     if (review.verdict === 'APPROVE') return { ok: true, dev: current }
     log(`Principal: REWORK по сабтаску ${t.id}, раунд ${round}: ${(review.comments || []).slice(0, 3).map(oneLine).join(' | ')}`)
-    const fixed = await run(
-      devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же порядком проверки:\n` +
-        (review.comments || []).map(c => '- ' + c).join('\n')),
-      { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
+    const comments = asList(review.comments)
+    let fixed
+    if (t.role === 'designer') {
+      // Drawing is needed only when the review found visual items. If the reviewer did
+      // not tag them (no visualComments), the designer gets everything and fixes only its part.
+      const tagged = Array.isArray(review.visualComments)
+      const visual = tagged ? asList(review.visualComments) : comments
+      if (tagged && !visual.length) log(`Сабтаск ${t.id}, раунд ${round}: визуальных замечаний нет — дорабатывает только ассистент`)
+      fixed = await designPass(designJob(t, true), {
+        label: `rework:${t.id}#${round}`, phase: 'Review',
+        skipDraw: !visual.length,
+        drawTail: `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке. Исправь в рисунке то, что меняет внешний вид и поведение страниц; документы, проверки и доказательства после тебя обновит ассистент:\n` +
+          visual.map(c => '- ' + c).join('\n'),
+        assistTail: `\n\nДОРАБОТКА по замечаниям Principal. ${visual.length ? 'Дизайнер уже поправил рисунок по визуальным замечаниям: проверь, что они закрыты.' : 'Визуальных замечаний нет: рисунок в этом раунде не менялся.'} Закрой всё остальное (документы, проверки, гейты, доказательства) и пересобери отчёты:\n` +
+          comments.map(c => '- ' + c).join('\n'),
+      })
+    } else {
+      fixed = await run(
+        devPrompt(t, `\n\nДОРАБОТКА по замечаниям Principal — работай в ТОМ ЖЕ worktree ${e.worktree}, на той же ветке, тем же порядком проверки:\n` +
+          (review.comments || []).map(c => '- ' + c).join('\n')),
+        { schema: DEV_RESULT, label: `rework:${t.id}#${round}`, phase: 'Review', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
+    }
     if (!fixed) return { ok: false, dev: current, comments: ['разработчик не вернул результат доработки'] }
     if (fixed.done === false) return { ok: false, dev: current, comments: (review.comments || []).concat(['финальная доработка не доведена до конца']) }
     current = fixed
@@ -790,7 +996,9 @@ for (;;) {
   // ревью сабтаска стартует сразу, как только этот разработчик закончил,
   // не дожидаясь остальных.
   const results = await parallel(batch.map(t => async () => {
-    const dev = await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
+    const dev = t.role === 'designer'
+      ? await designPass(designJob(t), { label: `dev:${t.role}:${t.id}`, phase: 'Develop' })
+      : await run(devPrompt(t), { schema: DEV_RESULT, label: `dev:${t.role}:${t.id}`, phase: 'Develop', model: M(ROLE_KEY(t.role)), effort: E(ROLE_KEY(t.role)) })
     if (!dev || !dev.done) {
       return { t, ok: false, reason: dev ? `разработчик не закончил: ${(dev.blockers || []).map(oneLine).join('; ') || 'без объяснения'}` : 'агент не вернул результат' }
     }
@@ -864,17 +1072,21 @@ for (let round = 1; round <= 2; round++) {
       const fixId = `fix-${round}-${idx}`
       const branch = `fix/${SLUG}-${fixId}`
       const worktree = `.worktrees/wt-${SLUG}-${fixId}`
-      const dev = await run(
-        (bug.assignee === 'frontend' ? ROLE.FRONTEND : bug.assignee === 'designer' ? ROLE.DESIGNER_DEV : ROLE.BACKEND) + DEV_COMMON +
-        (bug.assignee === 'frontend' ? DESIGN_BLOCK : '') +
-        (owner ? `\n\nБаг в зоне сабтаска [${owner.id}] «${owner.title}»: ${clip(owner.what, 1200)}` : '') +
-        `\n\nБАГ ОТ QA (назначен на тебя): ${bug.title}\nШаги: ${bug.steps}\nОжидалось: ${bug.expected}\nФактически: ${bug.actual}\nСерьёзность: ${bug.severity}` +
-        `\n\nВетка: ${branch}\nWorktree: ${worktree}` +
-        worktreeRules(branch, worktree) +
-        (bug.assignee === 'designer'
-          ? `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, исправление, проверка в браузере (скриншоты до/после), коммит, пуш. PR не открывай.`
-          : `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`),
-        { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
+      const bugText = (owner ? `\n\nБаг в зоне сабтаска [${owner.id}] «${owner.title}»: ${clip(owner.what, 1200)}` : '') +
+        `\n\nБАГ ОТ QA (назначен на тебя): ${bug.title}\nШаги: ${bug.steps}\nОжидалось: ${bug.expected}\nФактически: ${bug.actual}\nСерьёзность: ${bug.severity}`
+      const dev = bug.assignee === 'designer'
+        ? await designPass({ context: bugText, branch, worktree, existing: false }, {
+            label: `bugfix:designer:${fixId}`, phase: 'QA',
+            drawTail: `\n\nЕсли баг не про внешний вид и поведение страниц, ничего не рисуй: создай worktree и ветку, верни done=true и опиши в designNotes, что исправить ассистенту.`,
+            assistTail: `\n\nЭто исправление бага от QA: приложи в testOutput скриншоты до/после и вывод проверок. PR не открывай.`,
+          })
+        : await run(
+          ROLE[bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND'] + DEV_COMMON +
+          (bug.assignee === 'frontend' ? DESIGN_BLOCK : '') + bugText +
+          `\n\nВетка: ${branch}\nWorktree: ${worktree}` +
+          worktreeRules(branch, worktree) +
+          `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`,
+          { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(
         ROLE.PRINCIPAL + `\n\nПроект: ${PROJECT}. Быстрое ревью баг-фикса на ветке ${branch} (диф: git -C ${PROJECT} diff ${INTEGRATION_BRANCH}...${branch}).` +

@@ -11,13 +11,14 @@ const calls = []
 let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? 'be-schema' : null
 // scenario 'rework2fail': be-schema gets REWORK at both reviews, then its final rework does not finish
 const REWORK2_FAIL = scenario === 'rework2fail'
-// scenario 'design': CTO режет задачу на designer-сабтаски — они обязаны уйти
-// на Fable 5.1 с effort max, с промптом дизайнера, а не разработчика.
+// scenario 'design': the CTO cuts the task into designer subtasks. Every drawing step
+// (dev/rework/drawfix/bugfix of the designer) must run on Fable 5.1 max with the designer
+// prompt; documents, checks and the commit on the assistant, Sonnet 5 high (owner, 2026-10-14).
 const DESIGN_SCENARIO = scenario === 'design'
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск') })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял') })
     const l = opts.label || ''
     if (l === 'CTO' && DESIGN_SCENARIO) return {
       slug: 'design', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
@@ -68,11 +69,20 @@ function mkAgent() {
     }
     if (l === 'Designer') return { spec: 'S', tokens: 'TK', animations: 'AN' }
     if (l.startsWith('setup:')) return { merged: true, detail: 'ok' }
+    if (l.startsWith('assist:')) {
+      const id = l.slice('assist:'.length)
+      // scenario 'design': the first checks of dir-2 find a visual problem -> back to the designer once, then a recheck
+      if (DESIGN_SCENARIO && id === 'dir-2') return { done: true, summary: `assist ${id}`, branch: 'b', worktree: 'w', testOutput: 'overflow FAIL @390', filesChanged: ['docs'], designIssues: ['uk-home 390: the hero heading overlaps the photo'] }
+      // scenario 'design': the assistant of compare stops before its checks finish -> one continuation, no Fable call
+      if (DESIGN_SCENARIO && id === 'compare') return { done: false, summary: 'docs written, checks still running', branch: 'b', worktree: 'w', testOutput: '', blockers: ['stopped while run-checks was running'] }
+      return { done: true, summary: `assist ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['docs'], designIssues: [] }
+    }
+    if (l.startsWith('drawfix:')) return { done: true, summary: `drawfix ${l}`, branch: 'b', worktree: 'w', designNotes: 'moved the heading below the photo', filesChanged: ['css'] }
     if (l.startsWith('dev:') || l.startsWith('rework:') || l.startsWith('bugfix:')) {
       const id = l.split(':').pop()
       if (devFailFor && id === devFailFor) return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['boom'] }
       if (REWORK2_FAIL && l === 'rework:be-schema#2') return { done: false, summary: '', branch: 'b', worktree: 'w', testOutput: '', blockers: ['ran out of time'] }
-      return { done: true, summary: `done ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['f'] }
+      return { done: true, summary: `done ${id}`, branch: 'b', worktree: 'w', testOutput: 'PASS', filesChanged: ['f'], designNotes: `notes ${id}` }
     }
     if (l.startsWith('principal:')) {
       // review limit is 2 (owner, 2026-10-10):
@@ -80,8 +90,10 @@ function mkAgent() {
       // scenario 'rework2': be-schema gets REWORK at both reviews -> final rework, merged, no 3rd review, known issue in the PR
       // scenario 'rework2fail': same, but the final rework does not finish -> failed, dependents blocked
       const m = l.match(/^principal:([^#]+)#(\d+)$/)
-      // scenario 'design': dir-1 gets one REWORK round, so the designer rework path is exercised
-      if (DESIGN_SCENARIO && m && m[1] === 'dir-1' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['contrast table missing'] }
+      // scenario 'design': dir-1 gets a REWORK with one visual and one paperwork item -> the designer draws, then the assistant;
+      // research gets a REWORK with no visual item -> only the assistant works, Fable is not called
+      if (DESIGN_SCENARIO && m && m[1] === 'dir-1' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['contrast table missing', 'hero overlaps the photo at 390'], visualComments: ['hero overlaps the photo at 390'] }
+      if (DESIGN_SCENARIO && m && m[1] === 'research' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['sources not cited'], visualComments: [] }
       if (m && m[1] === 'be-schema') {
         const round = Number(m[2])
         if (scenario === 'rework2' || REWORK2_FAIL || (scenario === 'rework1' && round === 1)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
@@ -140,16 +152,54 @@ if (finalizeCalls.length) {
   console.log('--- MERGE --- PR создан и оставлен открытым (autoMerge не задан): ok')
 }
 
-// Дизайн на Fable 5.1 Max: каждый designer-вызов (dev/rework/bugfix) должен
-// уйти на claude-fable-5-1 с effort max и с промптом дизайнера.
-const designerCalls = calls.filter(c => c.label && (c.label.startsWith('dev:designer:') || c.label.startsWith('bugfix:designer:') || (DESIGN_SCENARIO && c.label.startsWith('rework:'))))
+// Fable only draws (owner, 2026-10-14): every drawing step (dev/rework/drawfix/bugfix
+// of the designer) runs on claude-fable-5-1 max with the designer prompt; documents,
+// checks, evidence and the commit are an assist step on claude-sonnet-5 high with the
+// assistant prompt, after every drawing step.
 if (DESIGN_SCENARIO) {
-  const bad = designerCalls.filter(c => c.model !== 'claude-fable-5-1' || c.effort !== 'max' || !c.isDesignerPrompt)
-  if (!designerCalls.length || bad.length) {
-    console.log('FAIL: designer-сабтаски не на Fable 5.1 Max или не с промптом дизайнера:', (bad.length ? bad : [{ label: 'нет designer-вызовов' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort},designerPrompt=${c.isDesignerPrompt})`).join(', '))
+  const L = c => c.label || ''
+  const drawCalls = calls.filter(c => /^(dev:designer:|bugfix:designer:|drawfix:|rework:)/.test(L(c)))
+  const assistCalls = calls.filter(c => L(c).startsWith('assist:'))
+  const fails = []
+  const badDraw = drawCalls.filter(c => c.model !== 'claude-fable-5-1' || c.effort !== 'max' || !c.isDesignerPrompt || c.isAssistPrompt)
+  if (!drawCalls.length || badDraw.length) fails.push('рисунок не на Fable 5.1 Max или не с промптом дизайнера: ' + (badDraw.length ? badDraw : [{ label: 'нет вызовов рисунка' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  const badAssist = assistCalls.filter(c => c.model !== 'claude-sonnet-5' || c.effort !== 'high' || !c.isAssistPrompt)
+  if (!assistCalls.length || badAssist.length) fails.push('ассистент не на Sonnet 5 high или не с промптом ассистента: ' + (badAssist.length ? badAssist : [{ label: 'нет вызовов ассистента' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  const fableOther = calls.filter(c => c.model === 'claude-fable-5-1' && !drawCalls.includes(c) && c.label !== 'Designer')
+  if (fableOther.length) fails.push('на Fable ушло не рисование: ' + fableOther.map(c => c.label).join(', '))
+  // after every drawing step its assistant step follows, and it gets the designer's notes
+  const idx = l => calls.findIndex(c => c.label === l)
+  for (const d of drawCalls) {
+    const fix = L(d).match(/^drawfix:(.+?)(:\d+)?$/)
+    const want = fix ? `assist:${fix[1]}:recheck${fix[2] || ''}` : `assist:${L(d).replace(/^(?:dev:designer|bugfix:designer|rework):/, '')}`
+    const a = calls.find(c => c.label === want)
+    if (!a || idx(want) < idx(L(d))) fails.push(`после ${L(d)} нет шага ${want}`)
+    else if (!a.hasNotes) fails.push(`${want} не получил заметки дизайнера`)
+  }
+  const expect = [
+    ['rework:dir-1#1', true, 'визуальное замечание ревью -> рисует дизайнер'],
+    ['assist:dir-1#1', true, 'после доработки рисунка -> ассистент'],
+    ['rework:research#1', false, 'замечание ревью без визуальной части -> Fable не вызывается'],
+    ['assist:research#1', true, 'замечание ревью без визуальной части -> дорабатывает ассистент'],
+    ['drawfix:dir-2', true, 'проверки нашли визуальную проблему -> один проход дизайнера'],
+    ['assist:dir-2:recheck', true, 'после правки дизайнера -> повторная проверка ассистента'],
+    ['bugfix:designer:fix-1-1', true, 'баг QA на дизайнере -> рисует дизайнер'],
+    ['assist:fix-1-1', true, 'после баг-фикса дизайнера -> ассистент'],
+    ['assist:compare:cont', true, 'ассистент не закончил -> одно продолжение ассистента'],
+  ]
+  for (const [l, present, why] of expect) if ((idx(l) >= 0) !== present) fails.push(`${why}: ${l} ${present ? 'отсутствует' : 'не должен вызываться'}`)
+  const fableAfterStall = calls.filter(c => c.model === 'claude-fable-5-1' && /compare/.test(L(c)) && L(c) !== 'dev:designer:compare')
+  if (fableAfterStall.length) fails.push('остановка ассистента стоила вызова Fable: ' + fableAfterStall.map(c => c.label).join(', '))
+  const dir1 = (result.subtasks || []).find(s => s.id === 'dir-1')
+  if (!dir1 || dir1.status !== 'done') fails.push(`dir-1 не влит: ${JSON.stringify(dir1)}`)
+  const noDraw = calls.find(c => c.label === 'assist:research#1')
+  if (noDraw && !noDraw.noDraw) fails.push('assist:research#1 не знает, что рисунок в этом раунде не менялся')
+  if (result.status !== 'DONE') fails.push(`статус прогона ${result.status}, ожидался DONE`)
+  if (fails.length) {
+    console.log('FAIL: ' + fails.join('\nFAIL: '))
     process.exitCode = 1
   } else {
-    console.log(`--- DESIGN --- ${designerCalls.length} designer-вызов(ов) на claude-fable-5-1 effort=max с промптом дизайнера: ok`)
+    console.log(`--- DESIGN --- рисунок: ${drawCalls.length} вызов(ов) на claude-fable-5-1 max; ассистент: ${assistCalls.length} на claude-sonnet-5 high; доработка без визуальных замечаний не трогает Fable; визуальная проблема из проверок -> один проход дизайнера + перепроверка: ok`)
   }
 }
 const designerSpec = calls.find(c => c.label === 'Designer')
@@ -204,7 +254,7 @@ if (scenario === 'nomodel') {
 
 // Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,
 // иначе чтение доков ни на что не влияет — план знает, а исполнитель нет.
-const devPrompts = calls.filter(c => c.label && (c.label.startsWith('dev:') || c.label.startsWith('bugfix:')))
+const devPrompts = calls.filter(c => c.label && (c.label.startsWith('dev:') || c.label.startsWith('bugfix:') || c.label.startsWith('assist:') || c.label.startsWith('drawfix:')))
 const warned = logs.some(l => String(l).includes('НЕ отчитался о чтении документации'))
 if (scenario === 'nodocs') {
   if (!warned) {

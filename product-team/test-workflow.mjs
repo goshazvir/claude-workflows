@@ -18,7 +18,7 @@ const DESIGN_SCENARIO = scenario === 'design'
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял') })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), hasBudget: prompt.includes('=== БЕРЕЖЁМ ЛИМИТ'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял') })
     const l = opts.label || ''
     if (l === 'CTO' && DESIGN_SCENARIO) return {
       slug: 'design', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
@@ -250,6 +250,18 @@ if (scenario === 'nomodel') {
   process.exitCode = 1
 } else {
   console.log('--- MODEL --- модель задачи и её находки записаны в лог: ok')
+}
+
+// Budget rules (owner, 2026-10-14): every executor prompt (dev, rework, bugfix, assist,
+// drawfix) carries them; without the "poll at least every 4 min" rule a wait past the
+// 5-minute cache TTL re-writes the whole context at full price.
+const executors = calls.filter(c => /^(dev:|rework:|bugfix:|assist:|drawfix:)/.test(c.label || ''))
+const noBudget = executors.filter(c => !c.hasBudget)
+if (!executors.length || noBudget.length) {
+  console.log('FAIL: правила «БЕРЕЖЁМ ЛИМИТ» не у всех исполнителей:', noBudget.map(c => c.label).join(', ') || '(нет вызовов исполнителей)')
+  process.exitCode = 1
+} else {
+  console.log(`--- BUDGET --- правила «БЕРЕЖЁМ ЛИМИТ» у всех ${executors.length} вызовов исполнителей: ok`)
 }
 
 // Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,

@@ -827,7 +827,7 @@ function assistPrompt(job, draw, tail = '') {
     ? `\n\nЧТО СДЕЛАЛ ДИЗАЙНЕР В ЭТОМ ПРОХОДЕ: ${oneLine(draw.summary)}` +
       `\nЕго файлы: ${asList(draw.filesChanged).join(', ') || '-'}` +
       `\nЧто он смотрел в браузере: ${clip(draw.lookedAt || '-', 800)}` +
-      `\nЗАМЕТКИ ДИЗАЙНЕРА (его решения: документы пиши по ним и по самой странице):\n${clip(draw.designNotes || '-', 12000)}`
+      `\nЗАМЕТКИ ДИЗАЙНЕРА (его решения: документы пиши по ним и по самой странице):\n${clip(draw.designNotes || '-', 20000)}`
     : `\n\nВ этом проходе дизайнер рисунок не менял: всё, что нужно сделать, — в твоей части.`
   return ROLE.DESIGN_ASSIST + DEV_COMMON + job.context + fromDesigner +
     `\n\nВетка: ${job.branch}\nWorktree: ${job.worktree}` +

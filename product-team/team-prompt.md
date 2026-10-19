@@ -244,6 +244,11 @@ Outside the `/team` pipeline, the same role is available standalone via
 context (no CTO handing it down) and self-checks instead of a Principal
 review.
 
+Outside the pipeline, the Designer role is similarly available standalone via
+`/team-designer <task>` — see `team-designer.md`: no CTO, no worktree/waves/
+review cycle, and no separate design assistant — it does both the drawing and
+the assistant's usual part (documents, checks) itself, scaled to the task.
+
 ## Phase 4 — Implementation (Workflow: waves of parallel Frontend/Backend
 over the subtask DAG)
 

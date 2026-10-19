@@ -59,6 +59,16 @@ Each folder contains the full kit for one command:
   **design assistant** (Sonnet 5) writes the documents, runs the checks,
   gathers evidence and commits (see "Fable only draws" below).
 
+  **Designer outside the pipeline.** For tasks with no developer chain
+  ("update the look of this page", "draw a prototype", "fix the layout at
+  mobile width") — a standalone command,
+  **[`/team-designer`](product-team/team-designer.md)**, with no
+  Workflow/worktree/waves/review cycle and no separate design assistant: it
+  does both halves itself (drawing and the documents/checks a design
+  assistant would otherwise handle), scaled to the task's size. It gathers
+  its own context the same way `/team-copywriter` does — disk search first,
+  explicit questions only for what it couldn't find.
+
   **Copywriter subtasks (GOS-94).** Besides `frontend`/`backend`/`designer`, a
   subtask can have the role `copywriter` — content and SEO copy for one
   page/piece (marketing copywriting and SEO copywriting are one role — owner's
@@ -254,6 +264,7 @@ from-memory decision as verified.
 ```bash
 cp product-team/team.md ~/.claude/commands/team.md              # adds /team
 cp product-team/team-copywriter.md ~/.claude/commands/team-copywriter.md  # adds /team-copywriter (standalone, no pipeline)
+cp product-team/team-designer.md ~/.claude/commands/team-designer.md    # adds /team-designer (standalone, no pipeline)
 cp product-team/product-team.js ~/.claude/workflows/product-team.js  # registers the product-team workflow
 ```
 

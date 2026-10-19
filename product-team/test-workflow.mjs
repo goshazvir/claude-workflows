@@ -25,11 +25,11 @@ const CONTENT_SCENARIO = scenario === 'content'
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), hasBudget: prompt.includes('=== БЕРЕЖЁМ ЛИМИТ'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), isCopywriterPrompt: prompt.startsWith('Ты — копирайтер'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял'), hasDepContext: prompt.includes('ЧТО УЖЕ ГОТОВО И НА ЧТО ТЫ ОПИРАЕШЬСЯ') })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Verified against the documentation'), hasBudget: prompt.includes('=== BUDGET RULES'), isDesignerPrompt: prompt.startsWith('You are a strong, current product designer with a sharp eye and good\ntaste, and right now you are executing ONE design subtask'), isAssistPrompt: prompt.startsWith('You are the design assistant'), isCopywriterPrompt: prompt.startsWith('You are a copywriter'), hasNotes: prompt.includes("DESIGNER'S NOTES"), noDraw: prompt.includes('did not touch the drawing this pass'), hasDepContext: prompt.includes('WHAT IS ALREADY DONE AND WHAT YOU DEPEND ON') })
     const l = opts.label || ''
     if (l === 'CTO' && DESIGN_SCENARIO) return {
       slug: 'design', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
-      systemModel: 'research -> 5 directions -> owner pick', modelFindings: 'направления независимы — одна волна',
+      systemModel: 'research -> 5 directions -> owner pick', modelFindings: 'directions are independent — one wave',
       docsChecked: [{ library: 'Next.js 16', findings: 'static export' }],
       routing: { needsBA: false, needsDesigner: false },
       subtasks: [
@@ -53,7 +53,7 @@ function mkAgent() {
       slug: 'insights', architecture: 'A', testPlan: 'T', apiContract: 'C', conventions: 'K',
       // scenario 'nodocs': CTO skips context7 — the run must warn, not pretend it checked
       systemModel: scenario === 'nomodel' ? '' : 'UI -> API -> insights_daily; aggregator writes insights_daily',
-      modelFindings: scenario === 'nomodel' ? '' : 'модель вскрыла, что в insights_daily никто не пишет — добавлен сабтаск агрегатора',
+      modelFindings: scenario === 'nomodel' ? '' : 'the model exposed that nothing writes to insights_daily — added an aggregator subtask',
       docsChecked: scenario === 'nodocs' ? [] : [
         { library: 'Next.js 15.2', findings: 'app router: use server actions, getServerSideProps is legacy' },
         { library: 'Supabase JS 2.45', findings: 'auth.getSession is deprecated in favour of getUser on the server' },
@@ -146,7 +146,7 @@ ${body}
 const logs = []
 const fn = new Function('args', 'agent', 'phase', 'log', 'parallel', 'pipeline', globalsSrc)
 const result = await fn(
-  { brief: 'Сделать раздел Insights', criteria: ['c1', 'c2', 'c3', 'c4'], project: '/repo', baseBranch: 'master', maxParallel: 3 },
+  { brief: 'Build the Insights section', criteria: ['c1', 'c2', 'c3', 'c4'], project: '/repo', baseBranch: 'master', maxParallel: 3 },
   mkAgent(),
   p => logs.push(`[phase] ${p}`),
   m => logs.push(m),
@@ -163,14 +163,14 @@ const devCalls = calls.filter(c => c.label && c.label.startsWith('dev:'))
 console.log('dev prompt chars:', devCalls.map(c => `${c.label}=${c.chars}`).join(' '))
 console.log('CTO prompt chars:', calls.find(c => c.label === 'CTO').chars)
 
-// Итоговый PR не мержится без явного autoMerge: шаг finalize (gh pr merge)
-// в обычном прогоне — нарушение правила владельца.
+// The final PR does not merge without explicit autoMerge: a finalize step
+// (gh pr merge) in a normal run would violate the owner's rule.
 const finalizeCalls = calls.filter(c => c.label && c.label.startsWith('finalize:'))
 if (finalizeCalls.length) {
-  console.log('FAIL: finalize (gh pr merge) вызван без args.autoMerge:', finalizeCalls.map(c => c.label).join(', '))
+  console.log('FAIL: finalize (gh pr merge) was called without args.autoMerge:', finalizeCalls.map(c => c.label).join(', '))
   process.exitCode = 1
 } else if (result && result.pr) {
-  console.log('--- MERGE --- PR создан и оставлен открытым (autoMerge не задан): ok')
+  console.log('--- MERGE --- PR created and left open (autoMerge not set): ok')
 }
 
 // Fable only draws (owner, 2026-10-14): every drawing step (dev/rework/drawfix/bugfix
@@ -183,49 +183,49 @@ if (DESIGN_SCENARIO) {
   const assistCalls = calls.filter(c => L(c).startsWith('assist:'))
   const fails = []
   const badDraw = drawCalls.filter(c => c.model !== 'claude-fable-5-1' || c.effort !== 'max' || !c.isDesignerPrompt || c.isAssistPrompt)
-  if (!drawCalls.length || badDraw.length) fails.push('рисунок не на Fable 5.1 Max или не с промптом дизайнера: ' + (badDraw.length ? badDraw : [{ label: 'нет вызовов рисунка' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  if (!drawCalls.length || badDraw.length) fails.push('drawing not on Fable 5.1 Max or not with the designer prompt: ' + (badDraw.length ? badDraw : [{ label: 'no drawing calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   const badAssist = assistCalls.filter(c => c.model !== 'claude-sonnet-5' || c.effort !== 'high' || !c.isAssistPrompt)
-  if (!assistCalls.length || badAssist.length) fails.push('ассистент не на Sonnet 5 high или не с промптом ассистента: ' + (badAssist.length ? badAssist : [{ label: 'нет вызовов ассистента' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  if (!assistCalls.length || badAssist.length) fails.push('assistant not on Sonnet 5 high or not with the assistant prompt: ' + (badAssist.length ? badAssist : [{ label: 'no assistant calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   const fableOther = calls.filter(c => c.model === 'claude-fable-5-1' && !drawCalls.includes(c) && c.label !== 'Designer')
-  if (fableOther.length) fails.push('на Fable ушло не рисование: ' + fableOther.map(c => c.label).join(', '))
+  if (fableOther.length) fails.push('Fable was used for something other than drawing: ' + fableOther.map(c => c.label).join(', '))
   // after every drawing step its assistant step follows, and it gets the designer's notes
   const idx = l => calls.findIndex(c => c.label === l)
   for (const d of drawCalls) {
     const fix = L(d).match(/^drawfix:(.+?)(:\d+)?$/)
     const want = fix ? `assist:${fix[1]}:recheck${fix[2] || ''}` : `assist:${L(d).replace(/^(?:dev:designer|bugfix:designer|rework):/, '')}`
     const a = calls.find(c => c.label === want)
-    if (!a || idx(want) < idx(L(d))) fails.push(`после ${L(d)} нет шага ${want}`)
-    else if (!a.hasNotes) fails.push(`${want} не получил заметки дизайнера`)
+    if (!a || idx(want) < idx(L(d))) fails.push(`no step ${want} after ${L(d)}`)
+    else if (!a.hasNotes) fails.push(`${want} did not get the designer's notes`)
   }
   const expect = [
-    ['rework:dir-1#1', true, 'визуальное замечание ревью -> рисует дизайнер'],
-    ['assist:dir-1#1', true, 'после доработки рисунка -> ассистент'],
-    ['rework:research#1', false, 'замечание ревью без визуальной части -> Fable не вызывается'],
-    ['assist:research#1', true, 'замечание ревью без визуальной части -> дорабатывает ассистент'],
-    ['drawfix:dir-2', true, 'проверки нашли визуальную проблему -> один проход дизайнера'],
-    ['assist:dir-2:recheck', true, 'после правки дизайнера -> повторная проверка ассистента'],
-    ['bugfix:designer:fix-1-1', true, 'баг QA на дизайнере -> рисует дизайнер'],
-    ['assist:fix-1-1', true, 'после баг-фикса дизайнера -> ассистент'],
-    ['assist:compare:cont', true, 'ассистент не закончил -> одно продолжение ассистента'],
+    ['rework:dir-1#1', true, 'a visual review comment -> the designer draws'],
+    ['assist:dir-1#1', true, 'after a drawing rework -> the assistant'],
+    ['rework:research#1', false, 'a review comment with no visual part -> Fable is not called'],
+    ['assist:research#1', true, 'a review comment with no visual part -> the assistant does the rework'],
+    ['drawfix:dir-2', true, 'checks found a visual problem -> one designer pass'],
+    ['assist:dir-2:recheck', true, 'after the designer\'s fix -> the assistant re-checks'],
+    ['bugfix:designer:fix-1-1', true, 'a QA bug on the designer -> the designer draws'],
+    ['assist:fix-1-1', true, 'after the designer\'s bug fix -> the assistant'],
+    ['assist:compare:cont', true, 'the assistant did not finish -> one assistant continuation'],
   ]
-  for (const [l, present, why] of expect) if ((idx(l) >= 0) !== present) fails.push(`${why}: ${l} ${present ? 'отсутствует' : 'не должен вызываться'}`)
+  for (const [l, present, why] of expect) if ((idx(l) >= 0) !== present) fails.push(`${why}: ${l} ${present ? 'missing' : 'should not have been called'}`)
   const fableAfterStall = calls.filter(c => c.model === 'claude-fable-5-1' && /compare/.test(L(c)) && L(c) !== 'dev:designer:compare')
-  if (fableAfterStall.length) fails.push('остановка ассистента стоила вызова Fable: ' + fableAfterStall.map(c => c.label).join(', '))
+  if (fableAfterStall.length) fails.push('the assistant\'s stall cost a Fable call: ' + fableAfterStall.map(c => c.label).join(', '))
   const dir1 = (result.subtasks || []).find(s => s.id === 'dir-1')
-  if (!dir1 || dir1.status !== 'done') fails.push(`dir-1 не влит: ${JSON.stringify(dir1)}`)
+  if (!dir1 || dir1.status !== 'done') fails.push(`dir-1 is not merged: ${JSON.stringify(dir1)}`)
   const noDraw = calls.find(c => c.label === 'assist:research#1')
-  if (noDraw && !noDraw.noDraw) fails.push('assist:research#1 не знает, что рисунок в этом раунде не менялся')
-  if (result.status !== 'DONE') fails.push(`статус прогона ${result.status}, ожидался DONE`)
+  if (noDraw && !noDraw.noDraw) fails.push('assist:research#1 does not know the drawing wasn\'t touched this round')
+  if (result.status !== 'DONE') fails.push(`run status is ${result.status}, expected DONE`)
   if (fails.length) {
     console.log('FAIL: ' + fails.join('\nFAIL: '))
     process.exitCode = 1
   } else {
-    console.log(`--- DESIGN --- рисунок: ${drawCalls.length} вызов(ов) на claude-fable-5-1 max; ассистент: ${assistCalls.length} на claude-sonnet-5 high; доработка без визуальных замечаний не трогает Fable; визуальная проблема из проверок -> один проход дизайнера + перепроверка: ok`)
+    console.log(`--- DESIGN --- drawing: ${drawCalls.length} call(s) on claude-fable-5-1 max; assistant: ${assistCalls.length} on claude-sonnet-5 high; rework with no visual comments doesn't touch Fable; a visual problem from checks -> one designer pass + recheck: ok`)
   }
 }
 const designerSpec = calls.find(c => c.label === 'Designer')
 if (designerSpec && (designerSpec.model !== 'claude-fable-5-1' || designerSpec.effort !== 'max')) {
-  console.log(`FAIL: дизайн-спека не на Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
+  console.log(`FAIL: the design spec is not on Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
   process.exitCode = 1
 }
 
@@ -238,68 +238,68 @@ if (CONTENT_SCENARIO) {
   const fails = []
   const copyCalls = calls.filter(c => /^(dev:copywriter:|rework:copy-hero)/.test(L(c)))
   const badCopy = copyCalls.filter(c => c.model !== 'claude-sonnet-5' || c.effort !== 'high' || !c.isCopywriterPrompt)
-  if (!copyCalls.length || badCopy.length) fails.push('копирайтер не на Sonnet 5 high или не с промптом копирайтера: ' + (badCopy.length ? badCopy : [{ label: 'нет вызовов копирайтера' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  if (!copyCalls.length || badCopy.length) fails.push('copywriter not on Sonnet 5 high or not with the copywriter prompt: ' + (badCopy.length ? badCopy : [{ label: 'no copywriter calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   const idx = l => calls.findIndex(c => c.label === l)
   const copyDone = idx('dev:copywriter:copy-hero')
   const feStart = idx('dev:frontend:fe-page')
-  if (copyDone < 0 || feStart < 0 || feStart < copyDone) fails.push(`fe-page стартовал раньше copy-hero (copy@${copyDone}, fe@${feStart}) — текст должен определять структуру, а не наоборот`)
+  if (copyDone < 0 || feStart < 0 || feStart < copyDone) fails.push(`fe-page started before copy-hero (copy@${copyDone}, fe@${feStart}) — content must decide structure, not the other way round`)
   const feCall = calls.find(c => c.label === 'dev:frontend:fe-page')
-  if (!feCall || !feCall.hasDepContext) fails.push('fe-page не получил сводку зависимости copy-hero (depContext пуст) — фронт не узнает, что написал копирайтер')
+  if (!feCall || !feCall.hasDepContext) fails.push('fe-page did not get copy-hero\'s dependency summary (depContext is empty) — the frontend won\'t know what the copywriter wrote')
   const copyRework = calls.some(c => c.label === 'rework:copy-hero#1')
-  if (!copyRework) fails.push('REWORK по copy-hero#1 не вызван сценарием')
+  if (!copyRework) fails.push('REWORK on copy-hero#1 was not triggered by the scenario')
   const subtask = (result.subtasks || []).find(s => s.id === 'copy-hero')
-  if (!subtask || subtask.status !== 'done') fails.push(`copy-hero не влит: ${JSON.stringify(subtask)}`)
-  if (result.status !== 'DONE') fails.push(`статус прогона ${result.status}, ожидался DONE`)
+  if (!subtask || subtask.status !== 'done') fails.push(`copy-hero is not merged: ${JSON.stringify(subtask)}`)
+  if (result.status !== 'DONE') fails.push(`run status is ${result.status}, expected DONE`)
   if (fails.length) {
     console.log('FAIL: ' + fails.join('\nFAIL: '))
     process.exitCode = 1
   } else {
-    console.log(`--- CONTENT --- copywriter: ${copyCalls.length} вызов(ов) на claude-sonnet-5 high; fe-page стартовал после copy-hero и получил его сводку: ok`)
+    console.log(`--- CONTENT --- copywriter: ${copyCalls.length} call(s) on claude-sonnet-5 high; fe-page started after copy-hero and got its summary: ok`)
   }
 }
 
-// Лимит ревью = 2 (решение владельца 10.10.2026): третьего ревью нет никогда.
+// Review limit is 2 (owner's decision, 2026-10-10): there is never a third review.
 const third = calls.filter(c => /^principal:[^#]+#([3-9]|\d\d)$/.test(c.label || ''))
 if (third.length) {
-  console.log('FAIL: третье и следующие ревью при лимите 2:', third.map(c => c.label).join(', '))
+  console.log('FAIL: a third or later review happened despite the limit of 2:', third.map(c => c.label).join(', '))
   process.exitCode = 1
 }
 const beSchema = (result.subtasks || []).find(s => s.id === 'be-schema')
 if (scenario === 'rework2') {
   const finalRework = calls.some(c => c.label === 'rework:be-schema#2')
   const ok = result.status === 'DONE' && finalRework && beSchema && beSchema.status === 'done' && /not re-reviewed/.test(beSchema.knownIssues || '')
-  console.log(ok ? '--- REVIEWS --- 2 REWORK -> финальная доработка -> влит без 3-го ревью, known issue записан: ok'
+  console.log(ok ? '--- REVIEWS --- 2 REWORK -> final rework -> merged without a 3rd review, known issue recorded: ok'
                  : `FAIL: rework2 — status=${result.status} finalRework=${finalRework} be-schema=${JSON.stringify(beSchema)}`)
   if (!ok) process.exitCode = 1
 } else if (scenario === 'rework2fail') {
   const ok = result.status === 'BLOCKED' && beSchema && beSchema.status === 'failed'
-  console.log(ok ? '--- REVIEWS --- финальная доработка не доделана -> сабтаск failed, задача BLOCKED: ok'
+  console.log(ok ? '--- REVIEWS --- the final rework was not finished -> subtask failed, task BLOCKED: ok'
                  : `FAIL: rework2fail — status=${result.status} be-schema=${JSON.stringify(beSchema)}`)
   if (!ok) process.exitCode = 1
 } else if (scenario === 'rework1') {
   const ok = result.status === 'DONE' && beSchema && beSchema.status === 'done' && !beSchema.knownIssues
-  console.log(ok ? '--- REVIEWS --- REWORK на 1-м, APPROVE на 2-м -> влит без known issue: ok'
+  console.log(ok ? '--- REVIEWS --- REWORK on round 1, APPROVE on round 2 -> merged with no known issue: ok'
                  : `FAIL: rework1 — status=${result.status} be-schema=${JSON.stringify(beSchema)}`)
   if (!ok) process.exitCode = 1
 }
 
-// Модель задачи: приём живёт в промпте, проверить его качество нельзя — но
-// владелец обязан ВИДЕТЬ в логе, сработал он или нет. Молчаливое отсутствие
-// следа означало бы, что шаг можно тихо пропустить.
-const modelLogged = logs.some(l => String(l).includes('выписал задачу как узлы и связи'))
-const modelMissWarned = logs.some(l => String(l).includes('не выписал модель задачи'))
+// The task's system model: the technique lives in the prompt, its quality can't be
+// tested — but the owner must SEE in the log whether it fired or not. A silent
+// absence of the trace would mean the step can be skipped unnoticed.
+const modelLogged = logs.some(l => String(l).includes('mapped the task as nodes and edges'))
+const modelMissWarned = logs.some(l => String(l).includes('did not map the task'))
 if (scenario === 'nomodel') {
   if (!modelMissWarned) {
-    console.log('FAIL: systemModel пуст, но прогон об этом не предупредил')
+    console.log('FAIL: systemModel is empty, but the run did not warn about it')
     process.exitCode = 1
   } else {
-    console.log('--- MODEL --- пустой systemModel → предупреждение в логе: ok')
+    console.log('--- MODEL --- empty systemModel → logged a warning: ok')
   }
 } else if (!modelLogged) {
-  console.log('FAIL: CTO вернул systemModel, но в логе нет следа о модели задачи')
+  console.log('FAIL: CTO returned systemModel, but the log has no trace of the task model')
   process.exitCode = 1
 } else {
-  console.log('--- MODEL --- модель задачи и её находки записаны в лог: ok')
+  console.log('--- MODEL --- the task model and its findings are logged: ok')
 }
 
 // Budget rules (owner, 2026-10-14): every agent that runs tools (dev, rework, bugfix,
@@ -308,38 +308,38 @@ if (scenario === 'nomodel') {
 const executors = calls.filter(c => /^(dev:|rework:|bugfix:|assist:|drawfix:|principal:|qa#)/.test(c.label || ''))
 const noBudget = executors.filter(c => !c.hasBudget)
 if (!executors.length || noBudget.length) {
-  console.log('FAIL: правила «БЕРЕЖЁМ ЛИМИТ» не у всех агентов:', noBudget.map(c => c.label).join(', ') || '(нет вызовов агентов)')
+  console.log('FAIL: the BUDGET RULES are not on every agent:', noBudget.map(c => c.label).join(', ') || '(no agent calls)')
   process.exitCode = 1
 } else {
-  console.log(`--- BUDGET --- правила «БЕРЕЖЁМ ЛИМИТ» у всех ${executors.length} вызовов агентов (исполнители, ревью, QA): ok`)
+  console.log(`--- BUDGET --- the BUDGET RULES are on all ${executors.length} agent calls (executors, review, QA): ok`)
 }
 
-// Документация (context7): выводы CTO должны дойти до КАЖДОГО разработчика,
-// иначе чтение доков ни на что не влияет — план знает, а исполнитель нет.
+// Documentation (context7): the CTO's findings must reach EVERY developer, or
+// reading the docs changes nothing — the plan knows, but the executor doesn't.
 const devPrompts = calls.filter(c => c.label && (c.label.startsWith('dev:') || c.label.startsWith('bugfix:') || c.label.startsWith('assist:') || c.label.startsWith('drawfix:')))
-const warned = logs.some(l => String(l).includes('НЕ отчитался о чтении документации'))
+const warned = logs.some(l => String(l).includes('did NOT report reading the documentation'))
 if (scenario === 'nodocs') {
   if (!warned) {
-    console.log('FAIL: CTO не вернул docsChecked, но прогон об этом не предупредил')
+    console.log('FAIL: CTO returned no docsChecked, but the run did not warn about it')
     process.exitCode = 1
   } else {
-    console.log('--- DOCS --- пустой docsChecked → предупреждение в логе: ok')
+    console.log('--- DOCS --- empty docsChecked → logged a warning: ok')
   }
 } else {
   const missing = devPrompts.filter(c => !c.hasDocs).map(c => c.label)
   if (warned || missing.length) {
-    console.log('FAIL: выводы context7 не доехали до разработчиков:', missing.join(', ') || '(ложное предупреждение в логе)')
+    console.log('FAIL: the context7 findings did not reach the developers:', missing.join(', ') || '(a false warning in the log)')
     process.exitCode = 1
   } else {
-    console.log(`--- DOCS --- выводы context7 в паспорте у всех ${devPrompts.length} исполнител(ей): ok`)
+    console.log(`--- DOCS --- context7 findings are in the passport of all ${devPrompts.length} executor(s): ok`)
   }
 }
 
-// Маршрутизация по моделям: вызов без model означал бы тихий откат на модель
-// сессии — ровно та ошибка, ради которой пиннинг и вводился.
+// Model routing: a call with no model would mean a silent fallback to the
+// session's model — exactly the mistake pinning was introduced to prevent.
 const noModel = calls.filter(c => !c.model || !c.effort)
 if (noModel.length) {
-  console.log('FAIL: вызовы без модели/effort:', noModel.map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  console.log('FAIL: calls with no model/effort:', noModel.map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   process.exitCode = 1
 } else {
   const byModel = {}

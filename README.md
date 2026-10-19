@@ -1,257 +1,290 @@
 # claude-workflows
 
-Коллекция команд и Dynamic Workflows для Claude Code. Каждая команда/воркфлоу — в своей папке.
+A collection of commands and Dynamic Workflows for Claude Code. Each command/
+workflow lives in its own folder.
 
-## Структура папки команды
+## Command folder structure
 
-Каждая папка содержит полный комплект одной команды:
+Each folder contains the full kit for one command:
 
-| Файл | Что это |
-|------|---------|
-| `<name>.md` | Slash-команда: кладётся в `~/.claude/commands/` → становится `/<name>` |
-| `<name>-prompt.md` | Тот же промпт в чистом виде — вставляется в чат вручную |
-| `<name>-workflow.md` | Полная спецификация: схема взаимодействий, дословные промпты ролей, Workflow-скрипт |
-| `<workflow-name>.js` | Исполняемый Dynamic Workflow: кладётся в `~/.claude/workflows/` → вызывается по `meta.name` |
-| `test-workflow.mjs` | Локальный прогон скрипта с замоканными агентами (без вызова моделей) |
+| File | What it is |
+|------|------------|
+| `<name>.md` | The slash command: drop it in `~/.claude/commands/` → becomes `/<name>` |
+| `<name>-prompt.md` | The same prompt in plain text — paste it into a chat manually |
+| `<name>-workflow.md` | The full spec: the interaction diagram, verbatim role prompts, the Workflow script |
+| `<workflow-name>.js` | The executable Dynamic Workflow: drop it in `~/.claude/workflows/` → invoked by `meta.name` |
+| `test-workflow.mjs` | A local run of the script with mocked agents (no model calls) |
 
-## Команды
+## Commands
 
-- **[product-team](product-team/)** — виртуальная продуктовая команда
-  (Director → CTO → BA → Designer → Copywriter → пул Frontend/Backend → Principal → QA → PO)
-  через Dynamic Workflows: TDD, worktree на сабтаск, ревью- и баг-циклы, один PR на задачу.
-  Плюс отдельная команда **[/team-copywriter](product-team/team-copywriter.md)** —
-  тот же копирайтер, но без конвейера (см. «Copywriter-сабтаски» и «Copywriter вне
-  конвейера» ниже).
+- **[product-team](product-team/)** — a virtual product team
+  (Director → CTO → BA → Designer → Copywriter → a pool of Frontend/Backend →
+  Principal → QA → PO) via Dynamic Workflows: TDD, a worktree per subtask,
+  review and bug-fix cycles, one PR per task.
+  Plus a standalone command **[/team-copywriter](product-team/team-copywriter.md)** —
+  the same copywriter, but without the pipeline (see "Copywriter subtasks" and
+  "Copywriter outside the pipeline" below).
 
-  **v2 — декомпозиция и масштабирование команды.** CTO режет задачу на сабтаски
-  с зависимостями; сабтаски исполняются волнами — до `maxParallel` (по умолчанию 4)
-  разработчиков одновременно, то есть 2-3 фронта и/или 2-4 бэка параллельно, каждый
-  в своём worktree. Зачем:
+  **v2 — team decomposition and scaling.** The CTO cuts the task into subtasks
+  with dependencies; subtasks run in waves — up to `maxParallel` (default 4)
+  developers at once, i.e. 2-3 frontends and/or 2-4 backends in parallel, each
+  in its own worktree. Why:
 
-  - **токены** — агент видит только своё небольшое ТЗ, общий контракт и короткие
-    сводки зависимостей (а не весь бриф и не чужой код), поэтому его контекст не
-    разрастается и каждый шаг остаётся дешёвым;
-  - **скорость** — независимые сабтаски делаются одновременно, а не по очереди;
-  - **ничего не теряется** — у каждого сабтаска терминальный статус
-    `done` / `failed` / `blocked`, реестр возвращается наружу, и задача считается
-    выполненной, только если закрыты все сабтаски.
+  - **tokens** — an agent sees only its own small spec, the shared contract and
+    short summaries of its dependencies (not the whole brief, not someone
+    else's code), so its context doesn't grow and every step stays cheap;
+  - **speed** — independent subtasks happen at the same time, not one after
+    another;
+  - **nothing is lost** — every subtask has a terminal status `done` / `failed`
+    / `blocked`, the ledger is returned to the caller, and the task counts as
+    done only when every subtask is closed.
 
-  **Ревью — не больше 2 раундов на сабтаск** (решение владельца, 10.10.2026: 5 раундов
-  сжигали слишком много токенов). Если 2-е ревью снова REWORK, автор делает одну
-  финальную доработку, и сабтаск вливается без 3-го ревью; замечания последнего
-  ревью уходят в PR в раздел «Known issues».
+  **Review — no more than 2 rounds per subtask** (owner's decision,
+  2026-10-10: 5 rounds burned too many tokens). If the 2nd review is REWORK
+  again, the author does one final pass, and the subtask merges without a 3rd
+  review; the last review's comments go into the PR's "Known issues" section.
 
-  Правило владельца сохранено: **1 задача = 1 worktree-набор = 1 PR**. Ветки
-  сабтасков сливаются в интеграционную ветку `feat/<slug>` локально; единственный
-  PR создаётся в конце, после QA и PO. **Воркфлоу его не мержит** — мержит
-  владелец; автослияние только по явному `args.autoMerge: true`.
+  The owner's rule holds: **1 task = 1 worktree set = 1 PR**. Subtask branches
+  merge into the integration branch `feat/<slug>` locally; the single PR is
+  created at the end, after QA and the PO. **The workflow doesn't merge it** —
+  the owner does; auto-merge only on an explicit `args.autoMerge: true`.
 
-  **Дизайн-сабтаски.** Кроме `frontend` и `backend`, у сабтаска может быть роль
-  `designer`: дизайн-работа, результат которой — файлы в репозитории
-  (исследование, дизайн-направления, HTML-прототипы, дизайн-система, креативы).
-  Она идёт тем же конвейером (worktree, ветка, ревью Principal, интеграция), а
-  вместо TDD — проверка в настоящем браузере на нужных ширинах со скриншотами.
-  Исполняют её двое в одном worktree: **дизайнер** (Fable 5.1) только рисует и
-  смотрит на результат, **ассистент дизайнера** (Sonnet 5) пишет документы, гоняет
-  проверки, собирает доказательства и коммитит (см. «Fable только рисует» ниже).
+  **Design subtasks.** Besides `frontend` and `backend`, a subtask can have the
+  role `designer`: design work whose result is files in the repository
+  (research, design directions, HTML prototypes, a design system, creative
+  assets). It goes through the same pipeline (worktree, branch, Principal
+  review, integration), and instead of TDD it's checked in a real browser at
+  the required widths with screenshots. Two agents execute it in one worktree:
+  the **designer** (Fable 5.1) only draws and looks at the result, the
+  **design assistant** (Sonnet 5) writes the documents, runs the checks,
+  gathers evidence and commits (see "Fable only draws" below).
 
-  **Copywriter-сабтаски (GOS-94).** Кроме `frontend`/`backend`/`designer`, у сабтаска
-  может быть роль `copywriter` — контент и SEO-текст одной страницы/материала
-  (маркетинг-копирайтинг и SEO-копирайтинг — одна роль, решение владельца: пока не
-  нашлось причины их разделять). Если в задаче есть новый или обновляемый текст,
-  CTO ставит `routing.needsContent: true`, режет `copywriter`-сабтаск **в более
-  ранней волне**, а зависящие `designer`/`frontend`-сабтаски той же страницы кладёт
-  в `dependsOn` на него — **текст определяет структуру, а не наоборот** (длина
-  заголовка, число карточек, наличие FAQ — это решает копирайтер, а не дизайнер по
-  лорем-ипсуму, который потом подрезают под готовую вёрстку). Модель — `claude-sonnet-5`
-  `high`, как у остальных текстовых ролей (не Fable: тут важны слово и ключевик, а
-  не пиксели). Ревью — Principal по тому же циклу (≤2 раунда), плюс SEO-чеклист
-  (длина `metaTitle`/`metaDescription`, иерархия заголовков с ключами, факт-чек) и
-  правило «Proofread Copy is Sacred»: текст, помеченный как финальный/вычитанный,
-  Principal не имеет права сокращать или перефразировать — только чинить фактические
-  ошибки.
+  **Designer outside the pipeline.** For tasks with no developer chain
+  ("update the look of this page", "draw a prototype", "fix the layout at
+  mobile width") — a standalone command,
+  **[`/team-designer`](product-team/team-designer.md)**, with no
+  Workflow/worktree/waves/review cycle and no separate design assistant: it
+  does both halves itself (drawing and the documents/checks a design
+  assistant would otherwise handle), scaled to the task's size. It gathers
+  its own context the same way `/team-copywriter` does — disk search first,
+  explicit questions only for what it couldn't find.
 
-  **Copywriter вне конвейера.** Для задач без цепочки разработчиков («обновить
-  тексты», «проанализировать копирайт», разовый пост) — отдельная самостоятельная
-  команда **[`/team-copywriter`](product-team/team-copywriter.md)**, без
-  Workflow/worktree/волн/ревью-цикла. Контекст (где репозиторий, что уже написано,
-  что финальное, ключевые слова) она добывает сама — ищет на диске и спрашивает
-  только то, чего не нашла — и сама себя проверяет по тому же SEO-чеклисту вместо
-  Principal. Промпт роли общий (`ROLE.COPYWRITER` в `product-team.js`) — разница
-  только в том, кто поставляет контекст: конвейер — автоматически из CTO/BA,
-  standalone-команда — вручную от того, кто её вызвал.
+  **Copywriter subtasks (GOS-94).** Besides `frontend`/`backend`/`designer`, a
+  subtask can have the role `copywriter` — content and SEO copy for one
+  page/piece (marketing copywriting and SEO copywriting are one role — owner's
+  decision: no reason found yet to split them). If the task has new or
+  updated copy, the CTO sets `routing.needsContent: true`, cuts a
+  `copywriter` subtask **in an earlier wave**, and puts the dependent
+  `designer`/`frontend` subtasks of the same page in `dependsOn` on it —
+  **content decides structure, not the other way round** (heading length,
+  card count, whether there's a FAQ — the copywriter decides this, not a
+  designer working against lorem ipsum that gets trimmed into a finished
+  layout afterward). Model — `claude-sonnet-5` `high`, like the other text
+  roles (not Fable: words and keyword targeting matter here, not pixels).
+  Review — the Principal through the same cycle (≤2 rounds), plus a SEO
+  checklist (`metaTitle`/`metaDescription` length, a heading hierarchy with
+  keywords, a fact-check) and the "Proofread Copy is Sacred" rule: copy
+  marked final/proofread may not be shortened or rephrased by the Principal —
+  only factual errors get fixed.
 
-### Модели и effort по ролям
+  **Copywriter outside the pipeline.** For tasks with no developer chain
+  ("update the copy", "review this copy", a one-off post) — a standalone
+  command, **[`/team-copywriter`](product-team/team-copywriter.md)**, with no
+  Workflow/worktree/waves/review cycle. It gathers its own context (where the
+  repository is, what's already written, what's final, keywords) — it
+  searches the disk and asks only what it couldn't find — and self-checks
+  against the same SEO checklist instead of a Principal review. The role
+  prompt is shared (`ROLE.COPYWRITER` in `product-team.js`) — the only
+  difference is who supplies the context: the pipeline supplies it
+  automatically from the CTO/BA, the standalone command gets it manually from
+  whoever invoked it.
 
-Дорогая модель стоит там, где дорого ошибиться, дешёвая — там, где работа
-механическая. Ошибка в декомпозиции множится на всех разработчиков сразу, поэтому
-на CTO не экономим; разработчик же получает готовый сабтаск с контрактом.
+### Models and effort per role
 
-Верх — **Opus 5.5** (вышел 22.09.2026): он обгоняет Fable 5.1 на агентных и
-кодовых бенчмарках и при этом стоит $4/$20 против $10/$50, то есть на 60%
-дешевле и быстрее. Более сильная модель, которая ещё и дешевле, снимает сам
-компромисс «качество против бюджета».
+An expensive model goes where a bad decision is expensive, a cheap one where
+the work is mechanical. A decomposition mistake multiplies across every
+developer at once, so we don't economize on the CTO; a developer, in turn,
+gets a ready-made subtask with a contract.
 
-**Исключение — дизайн.** Решение владельца (10.10.2026): весь дизайн делается на
-**Fable 5.1 с effort `max`** — и дизайн-спека для фронтендеров, и дизайн-сабтаски
-(исследование, дизайн-направления, прототипы, дизайн-система, креативы). Здесь
-вкус и визуальная самопроверка (Fable 5.1 смотрит на свои страницы и сверяет их с
-целью) важнее цены токена.
+The top tier is **Opus 5.5** (released 2026-09-22): it beats Fable 5.1 on
+agentic and coding benchmarks while costing $4/$20 against $10/$50 — 60%
+cheaper and faster. A stronger model that is also cheaper removes the
+quality-vs-budget trade-off itself.
 
-**Fable только рисует** (решение владельца, 14.10.2026). Замер по логам прогона
-редизайна (направления 01–03, первые проходы и доработки): около двух третей трат
-Fable уходило на механику — прогоны проверок и ожидание их, пересборку
-скриншотов-доказательств и отчётов, git; рисунок и взгляд на свои скриншоты —
-около пятой части, документы — около 5%. У Fable к тому же свой недельный лимит.
-Поэтому один проход дизайн-сабтаска — это два шага в одном worktree:
+**The exception — design.** Owner's decision (2026-10-10): all design work
+runs on **Fable 5.1 at effort `max`** — both the design spec for frontend
+developers and design subtasks (research, design directions, prototypes,
+design system, creative assets). Taste and visual self-check (Fable 5.1 looks
+at its own pages and checks them against the goal) matter more here than the
+token price.
 
-1. **Дизайнер** (`claude-fable-5-1`, `max`) делает визуальные файлы (HTML, CSS,
-   SVG, токены, изображения), сам смотрит страницы в браузере на всех ширинах,
-   коммитит и оставляет заметки о своих решениях (`designNotes`).
-2. **Ассистент дизайнера** (`claude-sonnet-5`, `high`) по этим заметкам и по самой
-   странице пишет документы (концепция, токены, хром, evidence, аудиты), прогоняет
-   полный набор проверок, пересобирает доказательства, коммитит и пушит. Внешний
-   вид он не меняет: визуальные проблемы из проверок возвращаются дизайнеру одним
-   коротким проходом (`drawfix:`), после которого ассистент перепроверяет.
+**Fable only draws** (owner's decision, 2026-10-14). Measured on the
+redesign run's logs (directions 01-03, first passes and reworks): about two
+thirds of Fable's spend went to mechanics — running the checks and waiting
+for them, regenerating evidence screenshots and reports, git; drawing and
+looking at its own screenshots was about a fifth, documents about 5%. Fable
+also has its own weekly limit. So one pass of a design subtask is two steps
+in one worktree:
 
-На доработке после ревью Principal помечает визуальные замечания отдельно
-(`visualComments`): дизайнер получает только их, остальное — ассистент. Если
-визуальных замечаний нет, Fable в этом раунде не вызывается вовсе. Ассистент,
-который не закончил (например, остановился на долгом прогоне проверок), получает
-одно продолжение, а не новый проход дизайнера.
+1. **The designer** (`claude-fable-5-1`, `max`) makes the visual files (HTML,
+   CSS, SVG, tokens, images), looks at the pages itself in a browser at every
+   width, commits, and leaves notes about its decisions (`designNotes`).
+2. **The design assistant** (`claude-sonnet-5`, `high`) writes the documents
+   from those notes and from the page itself (concept, tokens, chrome,
+   evidence, audits), runs the full check suite, regenerates the evidence,
+   commits and pushes. It doesn't change the look: visual problems from
+   checks go back to the designer for one short pass (`drawfix:`), after
+   which the assistant re-checks.
 
-**Бережём лимит** (решение владельца, 14.10.2026). У сабагентов кэш контекста живёт
-5 минут. На прогоне редизайна каждая пауза дольше 5 минут (обычно ожидание прогона
-проверок) заставляла следующий шаг заново записывать весь контекст по полной цене:
-23 таких шага, около 20% трат Fable. Поэтому каждый агент, который работает с
-инструментами (исполнители, ассистент дизайнера, ревью Principal, QA), получает блок
-«БЕРЕЖЁМ ЛИМИТ»: ни один вызов инструмента не дольше 4 минут, долгие прогоны — в фоне
-с логом и с проверкой лога раз в 3–4 минуты (по пересчёту на тех же логах −15% трат;
-чаще не нужно — каждая проверка заново читает контекст); короткий вывод прогонов
-(итог и провалы, полный отчёт — в файл); полный набор проверок — один раз перед
-коммитом, а пока идёт правка — только затронутое (на прогоне редизайна агенты
-гоняли полный набор до 6 раз за шаг); большие документы — по разделам, без
-повторного чтения. Кэш на 1 час для
-сабагентов дал бы лишь −4% (каждая запись дороже), поэтому выбран опрос.
+On rework after a Principal review, visual comments are tagged separately
+(`visualComments`): the designer gets only those, the assistant gets the
+rest. If there are no visual comments, Fable isn't called that round at all.
+An assistant that didn't finish (e.g. it stopped mid a long check run) gets
+one continuation, not a new designer pass.
 
-| Роль | Модель | Effort | Почему |
+**Save the budget** (owner's decision, 2026-10-14). A subagent's context
+cache lives 5 minutes. On the redesign run, every pause longer than 5 minutes
+(usually waiting for a check run) made the next step re-write the whole
+context at full price: 23 such steps, about 20% of Fable's spend. So every
+agent that uses tools (executors, the design assistant, Principal review, QA)
+gets a "SAVE THE BUDGET" block: no tool call longer than 4 minutes, long runs
+go to the background with a log checked every 3-4 minutes (recomputed on the
+same logs: -15% of spend; no need to check more often — every check re-reads
+the whole context); short run output (the result and failures, the full
+report to a file); the full check suite runs once before the commit, while a
+fix is in progress only the affected part runs (on the redesign run, agents
+ran the full suite up to 6 times per step); big documents read by section, no
+re-reading. A 1-hour subagent cache would give only -4% (every write costs
+more), so polling was chosen instead.
+
+| Role | Model | Effort | Why |
 |------|--------|--------|--------|
-| Director | `claude-opus-5-5` | — | **задаётся снаружи**: `claude --model opus`. Director — это сессия, вызывающая `/team`, а не роль в скрипте |
-| CTO | `claude-opus-5-5` | `max` | архитектура + нарезка сабтасков: один вызов на всю задачу, экономить бессмысленно |
-| BA | `claude-opus-5-5` | `high` | дыры в критериях, пересечения по файлам, честность зависимостей |
-| Designer (спека + рисунок в сабтасках `designer`) | `claude-fable-5-1` | `max` | решение владельца: вкус, визуальная самопроверка |
-| Ассистент дизайнера (документы, проверки, доказательства, коммит в сабтасках `designer`) | `claude-sonnet-5` | `high` | решение владельца (14.10.2026): Fable только рисует |
-| Principal | `claude-opus-5-5` | `high` | ревью каждого сабтаска — ловит то, что пропустил исполнитель |
-| Frontend / Backend | `claude-sonnet-5` | `high` | код по готовому ТЗ: объёмно и механически |
-| Copywriter (сабтаски `copywriter`, конвейер и `/team-copywriter`) | `claude-sonnet-5` | `high` | слово и ключевик важнее пикселя — Fable не нужен (решение владельца, GOS-94) |
-| QA | `claude-sonnet-5` | `high` | проверка по бинарным критериям |
-| PO | `claude-sonnet-5` | `medium` | вердикт по готовому отчёту |
-| git-операции | `claude-sonnet-5` | `low` | интеграция веток, PR, cleanup по готовому плану |
+| Director | `claude-opus-5-5` | — | **set from outside**: `claude --model opus`. The Director is the session invoking `/team`, not a role in the script |
+| CTO | `claude-opus-5-5` | `max` | architecture + cutting subtasks: one call for the whole task, economizing is pointless |
+| BA | `claude-opus-5-5` | `high` | gaps in criteria, file overlaps, honesty of dependencies |
+| Designer (spec + drawing in `designer` subtasks) | `claude-fable-5-1` | `max` | owner's decision: taste, visual self-check |
+| Design assistant (documents, checks, evidence, commit in `designer` subtasks) | `claude-sonnet-5` | `high` | owner's decision (2026-10-14): Fable only draws |
+| Principal | `claude-opus-5-5` | `high` | reviews every subtask — catches what the executor missed |
+| Frontend / Backend | `claude-sonnet-5` | `high` | code against a ready spec: high-volume and mechanical |
+| Copywriter (`copywriter` subtasks, the pipeline and `/team-copywriter`) | `claude-sonnet-5` | `high` | words and keywords matter more than pixels — no need for Fable (owner's decision, GOS-94) |
+| QA | `claude-sonnet-5` | `high` | checking against binary criteria |
+| PO | `claude-sonnet-5` | `medium` | a verdict on a finished report |
+| git operations | `claude-sonnet-5` | `low` | branch integration, PR, cleanup against a ready plan |
 
-**Почему effort задан явно.** У Opus 5.5 дефолтный effort понижен до `medium`
-(у Opus 5 был `high`). Положившись на дефолт, мы получили бы на архитектуре и
-ревью *меньше* размышления, чем на старой модели — апгрейд обернулся бы тихой
-деградацией.
+**Why effort is set explicitly.** Opus 5.5's default effort is lowered to
+`medium` (Opus 5's was `high`). Relying on the default would give *less*
+reasoning on architecture and review than the old model did — the upgrade
+would turn into a silent regression.
 
-Переопределяется поролево: `args.models = { QA: 'claude-opus-5-5' }`,
-`args.effort = { PO: 'high' }`. Вызов агента без модели или effort логируется
-предупреждением и валит тест-харнес — молчаливый откат на дефолты означал бы,
-что CTO тихо поедет на дешёвой модели.
+Overridden per role: `args.models = { QA: 'claude-opus-5-5' }`,
+`args.effort = { PO: 'high' }`. An agent call with no model or effort is
+logged as a warning and fails the test harness — a silent fallback to
+defaults would mean the CTO quietly rides a cheap model.
 
-Требуется Claude Code **2.1.280+**: в 2.1.272 алиаса Opus 5.5 ещё нет. В CLI
-и в `/model` он называется просто `opus` (алиас переведён на 5.5); строка
-`opus-5-5` отвергается, полная форма `claude-opus-5-5` работает — её и передаём
-в `agent()`.
+Requires Claude Code **2.1.280+**: the Opus 5.5 alias doesn't exist yet in
+2.1.272. In the CLI and in `/model` it's simply called `opus` (the alias now
+points to 5.5); the string `opus-5-5` is rejected, the full form
+`claude-opus-5-5` works — and that's what we pass to `agent()`.
 
-### Сначала модель задачи, потом нарезка
+### The task's system model first, then the cut
 
-Перед тем как перечислять сабтаски, **CTO описывает задачу как узлы и связи**:
-что участвует (экраны, сервисы, таблицы, очереди, внешние API) и кто с кем
-говорит — до ~12 узлов, только про эту задачу.
+Before listing subtasks, **the CTO describes the task as nodes and edges**:
+what's involved (screens, services, tables, queues, external APIs) and who
+talks to whom — up to ~12 nodes, about this task only.
 
-Зачем: список сабтасков выглядит полным всегда — в нём не видно того, чего в нём
-нет. В узлах и связях пропуск становится видимым объектом: связь, которую никто
-не строит; узел, который обязан измениться, но ни в одном сабтаске не упомянут.
-Цена дыры у нас высокая из-за параллельности — пропущенная работа всплывёт не
-на планировании, а на интеграции или у QA, когда несколько агентов уже
-отработали в своих worktree, и доделка пойдёт через баг-цикл.
+Why: a subtask list always looks complete — you can't see what's missing from
+it. In nodes and edges, a gap becomes a visible object: an edge nobody
+builds; a node that must change but isn't mentioned in any subtask. The cost
+of such a gap is high here because of the parallelism — missed work won't
+surface at planning time, it'll surface at integration or with QA, after
+several agents have already finished in their own worktrees, and the fix will
+go through a bug-fix cycle.
 
-Дальше CTO сверяет нарезку с моделью: у каждой ли связи есть сабтаск; есть ли
-узел без владельца; не правят ли два сабтаска одной волны один узел; вынесен ли
-общий контракт в ранний сабтаск. Найденное чинится **в декомпозиции**.
+Then the CTO checks the cut against the model: does every edge have a
+subtask; is there a node with no owner; are two subtasks in the same wave
+editing the same node; is the shared contract pulled into an early subtask.
+Whatever's found is fixed **in the decomposition**.
 
-Результат виден в логе прогона: `systemModel` + `modelFindings` (что именно
-модель изменила в нарезке). «Ничего не изменила» — допустимый честный ответ.
-Пустой `systemModel` пишет в лог предупреждение, что нарезка не сверена.
+The result is visible in the run log: `systemModel` + `modelFindings` (what
+exactly the model changed in the cut). "Changed nothing" is a legitimate,
+honest answer. An empty `systemModel` logs a warning that the cut wasn't
+checked.
 
-> **Честная оговорка.** Это приём мышления в промпте, а не проверка в коде:
-> качество модели в тест не завернёшь, и агент может написать отписку. Тестами
-> закреплён только видимый след в логе (сценарий `nomodel`). Судить о пользе —
-> по полю `modelFindings` на реальных прогонах; если оно стабильно пустое,
-> шаг надо убрать, а не оставлять для вида.
+> **An honest caveat.** This is a thinking technique in the prompt, not a code
+> check: a model's quality can't be wrapped in a test, and an agent can write
+> a throwaway answer. Tests only pin down the visible trace in the log (the
+> `nomodel` scenario). Judge its usefulness by the `modelFindings` field on
+> real runs; if it's consistently empty, remove the step instead of keeping
+> it for show.
 
-**Почему не Archify.** [tt-a1i/archify](https://github.com/tt-a1i/archify)
-(skill + CLI, не MCP) рассматривался для этого шага и в воркфлоу **не включён**.
-Проверено на практике: его валидатор ловит геометрию (наезжающие подписи,
-зазоры в пикселях), но не смысл — узел без единой связи проходит с `ok: true`.
-То есть дыру нарезки он не находит, а стоит ~7 тыс. токенов на чтение схем в
-самый дорогой вызов плюс цикл правок про координаты. Инструмент установлен
-глобально (`npx skills add tt-a1i/archify -g`) и доступен по запросу, когда
-нужна картинка для человека — но не как обязательный шаг прогона.
+**Why not Archify.** [tt-a1i/archify](https://github.com/tt-a1i/archify)
+(a skill + CLI, not MCP) was considered for this step and is **not included**
+in the workflow. Tested in practice: its validator catches geometry
+(overlapping labels, pixel gaps) but not meaning — a node with zero edges
+passes with `ok: true`. So it doesn't find a cut's gaps, and it costs about
+7k tokens reading schemas on the most expensive call plus a round of
+coordinate fixes. The tool is installed globally
+(`npx skills add tt-a1i/archify -g`) and available on request when a diagram
+for a human is needed — but not as a mandatory run step.
 
-### Актуальная документация: context7
+### Up-to-date documentation: context7
 
-Роли, которые формируют ТЗ (**CTO** и **BA**), обязаны перед планированием
-прочитать настоящую документацию технологий задачи через MCP-сервер
-[context7](https://github.com/upstash/context7): `resolve-library-id` → `query-docs`.
+The roles that produce the spec (**CTO** and **BA**) must read the real
+documentation of the task's technologies before planning, via the MCP server
+[context7](https://github.com/upstash/context7): `resolve-library-id` →
+`query-docs`.
 
-Зачем: знания модели о библиотеках устаревают на месяцы — API переименовывают,
-подходы объявляют deprecated, выходит мажорная версия с другим способом делать
-то же самое. Ошибка в плане размножается на всех разработчиков сразу, потому что
-они исполняют декомпозицию **не перепроверяя её**: исполнитель видит только текст
-своего сабтаска.
+Why: a model's knowledge of libraries goes stale over months — APIs get
+renamed, approaches get deprecated, a major version ships with a different
+way of doing the same thing. A mistake in the plan multiplies across every
+developer at once, because they execute the decomposition **without
+re-checking it**: an executor sees only the text of its own subtask.
 
-Чтобы это не осталось обещанием в промпте:
+So this doesn't stay a promise in the prompt:
 
-- CTO возвращает в тех-плане обязательное поле `docsChecked[]` — `library` +
-  `findings` (что узнал и как это повлияло на план);
-- выводы попадают в **паспорт каждого разработчика** отдельным блоком
-  «Проверено по документации — следуй этому, а не памяти». Иначе чтение доков ни
-  на что не влияет: план знает, а исполнитель нет;
-- пустой `docsChecked` не блокирует прогон (не всякая задача трогает внешние
-  библиотеки), но пишет в лог предупреждение, что план опирается на память модели;
-- сценарий `nodocs` в харнесе проверяет это предупреждение, а остальные сценарии
-  падают, если блок с документацией не доехал до исполнителей.
+- the CTO returns a mandatory `docsChecked[]` field in the tech plan —
+  `library` + `findings` (what it learned and how it affected the plan);
+- the findings land in **every developer's passport** as a separate "Verified
+  against the documentation — follow this, not memory" block. Otherwise
+  reading the docs changes nothing — the plan knows, but the executor
+  doesn't;
+- an empty `docsChecked` doesn't block the run (not every task touches
+  external libraries), but it logs a warning that the plan relies on the
+  model's memory;
+- the `nodocs` harness scenario checks for that warning, and the other
+  scenarios fail if the documentation block didn't reach the executors.
 
-Требуется подключённый context7 (`claude mcp list` → `context7 ... ✔ Connected`).
-Если он недоступен или не знает библиотеку, роли обязаны написать это явно
-(в `findings` / `gaps`), а не выдавать решение по памяти за проверенное.
+Requires a connected context7 (`claude mcp list` → `context7 ... ✔
+Connected`). If it's unavailable or doesn't know the library, roles must say
+so explicitly (in `findings` / `gaps`) rather than passing off a
+from-memory decision as verified.
 
-## Установка команды на машину
+## Installing the commands on your machine
 
 ```bash
-cp product-team/team.md ~/.claude/commands/team.md              # появится /team
-cp product-team/team-copywriter.md ~/.claude/commands/team-copywriter.md  # появится /team-copywriter (standalone, без конвейера)
-cp product-team/product-team.js ~/.claude/workflows/product-team.js  # зарегистрирует воркфлоу product-team
+cp product-team/team.md ~/.claude/commands/team.md              # adds /team
+cp product-team/team-copywriter.md ~/.claude/commands/team-copywriter.md  # adds /team-copywriter (standalone, no pipeline)
+cp product-team/team-designer.md ~/.claude/commands/team-designer.md    # adds /team-designer (standalone, no pipeline)
+cp product-team/product-team.js ~/.claude/workflows/product-team.js  # registers the product-team workflow
 ```
 
-## Проверка воркфлоу без запуска агентов
+## Checking the workflow without running agents
 
 ```bash
-node product-team/test-workflow.mjs happy     # успешный прогон → DONE + один PR
-node product-team/test-workflow.mjs devfail   # разработчик не закончил → сабтаск failed → BLOCKED
-node product-team/test-workflow.mjs depfail   # провалилась зависимость → зависимые blocked, не потеряны
-node product-team/test-workflow.mjs qabug     # QA нашёл баг → параллельный фикс → merge → ретест
-node product-team/test-workflow.mjs nodocs    # CTO не читал документацию → предупреждение в логе
-node product-team/test-workflow.mjs nomodel   # CTO не выписал модель задачи → предупреждение в логе
-node product-team/test-workflow.mjs design    # рисунок → Fable 5.1 max, документы/проверки → ассистент на Sonnet 5; доработка без визуальных замечаний не трогает Fable; PR не мержится
-# каждый сценарий также проверяет, что у всех агентов с инструментами (исполнители, ревью, QA) в промпте есть блок «БЕРЕЖЁМ ЛИМИТ»
-node product-team/test-workflow.mjs rework1   # REWORK на 1-м ревью, APPROVE на 2-м → влит без known issue
-node product-team/test-workflow.mjs rework2   # REWORK на обоих ревью → финальная доработка → влит без 3-го ревью, known issue в PR
-node product-team/test-workflow.mjs rework2fail # финальная доработка не доделана → сабтаск failed, задача BLOCKED
-node product-team/test-workflow.mjs content   # copywriter-сабтаск идёт в волне раньше зависимого frontend; REWORK по copy-hero — факт-правка, не сокращение финального текста
+node product-team/test-workflow.mjs happy     # a successful run → DONE + one PR
+node product-team/test-workflow.mjs devfail   # a developer didn't finish → subtask failed → BLOCKED
+node product-team/test-workflow.mjs depfail   # a dependency failed → dependents blocked, not lost
+node product-team/test-workflow.mjs qabug     # QA found a bug → a parallel fix → merge → re-test
+node product-team/test-workflow.mjs nodocs    # the CTO didn't read the documentation → a warning in the log
+node product-team/test-workflow.mjs nomodel   # the CTO didn't write out the task's system model → a warning in the log
+node product-team/test-workflow.mjs design    # drawing → Fable 5.1 max, documents/checks → the assistant on Sonnet 5; rework with no visual comments doesn't touch Fable; the PR isn't merged
+# every scenario also checks that every tool-using agent (executors, review, QA) carries the "SAVE THE BUDGET" block in its prompt
+node product-team/test-workflow.mjs rework1   # REWORK on review 1, APPROVE on review 2 → merged with no known issue
+node product-team/test-workflow.mjs rework2   # REWORK on both reviews → one final pass → merged with no 3rd review, a known issue in the PR
+node product-team/test-workflow.mjs rework2fail # the final pass wasn't finished → subtask failed, task BLOCKED
+node product-team/test-workflow.mjs content   # a copywriter subtask runs in a wave before the dependent frontend; a REWORK on copy-hero is a factual fix, not a shortening of the final copy
 ```
 
-Каждый сценарий также проверяет, что итоговый PR остаётся открытым (нет шага
-`finalize` без `args.autoMerge`), что третьего ревью не бывает, а дизайн-спека,
-если она есть, идёт на Fable 5.1 max.
+Every scenario also checks that the final PR stays open (no `finalize` step
+without `args.autoMerge`), that there's never a third review, and that the
+design spec, if there is one, runs on Fable 5.1 max.

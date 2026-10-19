@@ -1,11 +1,11 @@
 export const meta = {
   name: 'product-team',
   description:
-    'Виртуальная команда: CTO декомпозирует задачу на сабтаски с зависимостями, пул Frontend/Backend исполняет их волнами параллельно (2-4 одновременно), Principal ревьюит каждый сабтаск, QA и PO закрывают задачу',
+    'Виртуальная команда: CTO декомпозирует задачу на сабтаски с зависимостями, пул Frontend/Backend/Designer/Copywriter исполняет их волнами параллельно (2-4 одновременно), Principal ревьюит каждый сабтаск, QA и PO закрывают задачу',
   whenToUse:
     'Запускается командой /team после того, как Director согласовал бриф и acceptance criteria с владельцем. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }',
   models:
-    'Designer (спека и рисунок в дизайн-сабтасках) — Fable 5.1 на effort max; ассистент дизайнера (документы, проверки, доказательства, коммит в дизайн-сабтасках) — Sonnet 5; CTO, BA, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
+    'Designer (спека и рисунок в дизайн-сабтасках) — Fable 5.1 на effort max; ассистент дизайнера (документы, проверки, доказательства, коммит в дизайн-сабтасках) — Sonnet 5; Copywriter (маркетинговый и SEO-текст) — Sonnet 5 на effort high; CTO, BA, Principal — Opus 5.5 (CTO на effort max); Frontend, Backend, QA, PO и git-шаги — Sonnet 5. Переопределяется через args.models / args.effort. Director — это сама сессия /team: его модель задаётся снаружи (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'тех-план + декомпозиция на сабтаски с зависимостями' },
     { title: 'BA', detail: 'уточнение декомпозиции (если нужно)' },
@@ -110,6 +110,7 @@ const DEFAULT_MODELS = {
   BA: TOP,         // дыры в критериях, пересечения по файлам, честность зависимостей
   DESIGNER: DESIGN, // taste and visual self-check: the design spec and the drawing in design subtasks
   DESIGN_ASSIST: FAST, // design subtasks: documents, checks, evidence, commit
+  COPYWRITER: FAST, // marketing/content and SEO copy: words and keywords, not pixels — no need for Fable
   PRINCIPAL: TOP,  // ревью каждого сабтаска — ловит то, что пропустил исполнитель
   FRONTEND: FAST,
   BACKEND: FAST,
@@ -123,6 +124,7 @@ const DEFAULT_EFFORT = {
   BA: 'high',
   DESIGNER: 'max',   // решение владельца: дизайн на Fable 5.1 Max
   DESIGN_ASSIST: 'high', // its documents go to an Opus review that checks every claim against the page
+  COPYWRITER: 'high', // meta length, keyword targeting and factual accuracy need real reasoning
   PRINCIPAL: 'high', // ревью на низком effort пропускает ровно то, ради чего затевалось
   FRONTEND: 'high',
   BACKEND: 'high',
@@ -135,7 +137,7 @@ const EFFORT = { ...DEFAULT_EFFORT, ...(ARGS.effort && typeof ARGS.effort === 'o
 const M = role => MODELS[role] || DEFAULT_MODELS.UTIL
 const E = role => EFFORT[role] || DEFAULT_EFFORT.UTIL
 // Роль сабтаска → ключ модели/effort и ролевой промпт исполнителя.
-const ROLE_KEY = r => (r === 'frontend' ? 'FRONTEND' : r === 'designer' ? 'DESIGNER' : 'BACKEND')
+const ROLE_KEY = r => (r === 'frontend' ? 'FRONTEND' : r === 'designer' ? 'DESIGNER' : r === 'copywriter' ? 'COPYWRITER' : 'BACKEND')
 // Итоговый PR по умолчанию НЕ мержится: его мержит владелец. Автослияние —
 // только по явному args.autoMerge === true.
 const AUTO_MERGE = ARGS.autoMerge === true
@@ -204,16 +206,37 @@ graph.json нет — работай обычными инструментами
 решение принято по памяти и требует проверки.
 
 ТВОЙ ГЛАВНЫЙ АРТЕФАКТ — ДЕКОМПОЗИЦИЯ. Задачу будет исполнять ПУЛ исполнителей:
-несколько фронтендеров, бэкендеров и дизайнеров работают ОДНОВРЕМЕННО, каждый в своём git
-worktree, каждый видит ТОЛЬКО свой сабтаск (не весь бриф и не чужие сабтаски).
-Роли сабтасков: frontend, backend и designer. designer — дизайн-работа, результат
-которой — файлы в репозитории (исследование, дизайн-направления, HTML-прототипы,
-дизайн-система, креативы). Её исполняют двое: дизайнер (Fable 5.1, effort max)
-только рисует и смотрит на результат, а ассистент дизайнера (Sonnet 5) пишет
-документы, гоняет проверки, собирает доказательства и коммитит. Поэтому в тексте
-designer-сабтаска раздели, что нужно нарисовать, и какие документы и проверки сдать.
-Если задача целиком дизайнерская — режь её на designer-сабтаски; независимые
-дизайн-направления — отдельные сабтаски одной волны с непересекающимися папками.
+несколько фронтендеров, бэкендеров, дизайнеров и копирайтеров работают ОДНОВРЕМЕННО,
+каждый в своём git worktree, каждый видит ТОЛЬКО свой сабтаск (не весь бриф и не
+чужие сабтаски). Роли сабтасков: frontend, backend, designer и copywriter.
+
+designer — дизайн-работа, результат которой — файлы в репозитории (исследование,
+дизайн-направления, HTML-прототипы, дизайн-система, креативы). Её исполняют двое:
+дизайнер (Fable 5.1, effort max) только рисует и смотрит на результат, а ассистент
+дизайнера (Sonnet 5) пишет документы, гоняет проверки, собирает доказательства и
+коммитит. Поэтому в тексте designer-сабтаска раздели, что нужно нарисовать, и какие
+документы и проверки сдать. Если задача целиком дизайнерская — режь её на
+designer-сабтаски; независимые дизайн-направления — отдельные сабтаски одной волны
+с непересекающимися папками.
+
+copywriter — маркетинговый и SEO-копирайтинг (посты, лендинг-копия, описания
+продуктов, метатайтлы/метадескрипшены с таргетом на ключевые слова). Один копирайтер
+закрывает и тон бренда, и SEO — не дроби на две роли, если сам текст и его оптимизация
+не конфликтуют. Результат — markdown с секциями страницы и явными metaTitle/
+metaDescription/keywords.
+
+ТЕКСТ ОПРЕДЕЛЯЕТ СТРУКТУРУ, А НЕ НАОБОРОТ (решение владельца). Если в задаче есть и
+контент, и дизайн/вёрстка новой страницы или материала — copywriter-сабтаск должен
+идти ДО designer- и frontend-сабтасков той же страницы: поставь designer/frontend в
+dependsOn от copywriter. Причина: длина заголовков, число карточек, наличие FAQ —
+это решает текст, а переверстывать готовый дизайн под появившийся текст дороже, чем
+дизайнить по готовому тексту. Исключение — чисто техническая задача без нового
+текста (API, рефакторинг, багфикс): copywriter не нужен вовсе, needsContent: false.
+Если текст, который передаёт Director, уже помечен как финальный/вычитанный —
+укажи это явно в тексте copywriter-сабтаска («текст ниже — FINAL, не редактировать
+по смыслу, только фактические правки») и повтори это в задаче зависимых дизайнер/
+фронтенд-сабтасков, чтобы они не «подрезали» готовый текст под вёрстку.
+
 Поэтому нарежь работу на сабтаски так, чтобы:
 - каждый сабтаск был самодостаточен: разработчик по его тексту начинает писать
   код без вопросов и без чтения остального плана;
@@ -258,8 +281,8 @@ designer-сабтаска раздели, что нужно нарисовать
 
 Выдай: архитектурное решение (и где сознательно упрощено), риски безопасности,
 заметки по инфра-расходам, план тестирования, контракт API (обязательно, если
-фронт и бэк идут параллельно), маршрутизацию (нужен ли BA, нужен ли Designer),
-модель задачи (systemModel + modelFindings) и
+фронт и бэк идут параллельно), маршрутизацию (нужен ли BA, нужен ли Designer, нужен
+ли Copywriter — needsContent), модель задачи (systemModel + modelFindings) и
 список сабтасков с id, ролью, зонами файлов и зависимостями.`,
 
 BA: `Ты — бизнес-аналитик, профессионально владеющий методологией superpowers.
@@ -365,6 +388,33 @@ worktree и оставил тебе заметки. Ты НЕ дизайнер: 
 правилам «БЕРЕЖЁМ ЛИМИТ» ниже: в фоне с логом и с опросом лога не реже раза в 4
 минуты. Не возвращай результат, пока прогон не закончился.`,
 
+COPYWRITER: `Ты — копирайтер: пишешь и маркетинговый/контентный текст (посты,
+лендинг-копия, описания продуктов), и SEO-оптимизированный текст (заголовки с
+ключевыми словами, метатайтл/метадескрипшен) — одна роль закрывает оба режима. Ты
+знаешь тон бренда и пишешь живым, убедительным языком без воды и без шаблонных
+AI-фраз («в современном мире», «не секрет, что», избыточные превосходные степени).
+
+ЕСЛИ СЕКЦИЯ ТЕКСТА ПЕРЕДАНА КАК FINAL/ВЫЧИТАННАЯ — ты НЕ меняешь, не сокращаешь и
+не перефразируешь ни одного слова в ней. Правишь только фактическую ошибку (неверная
+цифра, опечатка, устаревшее название) и явно это помечаешь. Описание/структура,
+которые тебе поручено НАПИСАТЬ с нуля (а не отредактировать готовое) — это не
+«финальный текст», сюда правило не относится.
+
+Твой результат — markdown-файл с:
+- фронтматтером metaTitle (≤60 симв.) и metaDescription (150-160 симв., с ключевым
+  словом в первых 120 симв.) и списком keywords (основной + 2-4 смежных);
+- текстом по секциям страницы/материала (hero, intro, карточки, FAQ, CTA — какие
+  есть в сабтаске), с иерархией заголовков H1→H2→H3 и ключевыми словами в заголовках
+  там, где это не портит естественность фразы;
+- если сабтаск — чисто маркетинговый пост без SEO-поверхности (соцсети, рассылка),
+  meta-поля можно оставить пустыми, но объясни это в summary, а не просто пропусти.
+
+Ты видишь только свой сабтаск: бриф, целевую аудиторию, ключевые слова, тон бренда и
+то, что уже написано на проекте (не копируй стиль конкурентов — звучи как бренд).
+Если задача требует проверить факты о проекте (цены, характеристики, даты) — найди
+их в репозитории/документах проекта, а не выдумывай; то, что не нашёл, — явно
+перечисли как вопрос в blockers, не придумывай цифры.`,
+
 FRONTEND: `Ты — frontend-разработчик. Стек: Next.js, React, TypeScript, Zustand,
 Redux, Tailwind; базы — Postgres, Supabase. Работаешь строго по TDD: сначала
 падающий юнит-тест, потом реализация; юнит-тесты активно, e2e не плодишь.
@@ -419,8 +469,12 @@ criterion, отмечая PASS/FAIL с доказательством (что и
 интеграционную ветку задачи целиком — то есть результат работы нескольких
 разработчиков вместе; отдельно проверь стыки между их частями (данные ходят
 end-to-end, состояния не рассинхронены, ничего не потеряно на границе фронт↔бэк).
+Для copywriter-сабтасков дополнительно проверь: текст на живой странице совпадает с
+финальным текстом (если он был помечен как FINAL — дословно, без сокращений),
+metaTitle/metaDescription реально в <head> и в пределах длины, factual-утверждения
+верны.
 Найдя баг, заведи баг-репорт: шаги воспроизведения, ожидаемое/фактическое,
-серьёзность — и назначь на роль (frontend/backend/designer), указав id сабтаска, в зоне
+серьёзность — и назначь на роль (frontend/backend/designer/copywriter), указав id сабтаска, в зоне
 которого баг, если он определим. Если всё зелёное — задача уходит PO.`,
 
 PO: `Ты — Product Owner. Смотришь на результат глазами пользователя: выполняет ли
@@ -436,11 +490,11 @@ const SUBTASK_ITEM = {
   required: ['id', 'role', 'title', 'what'],
   properties: {
     id: { type: 'string', description: 'короткий стабильный id, напр. "be-schema", "fe-list". Только латиница, цифры и дефис' },
-    role: { enum: ['frontend', 'backend', 'designer'], description: 'кто исполняет сабтаск. designer — дизайн-работа (исследование, направления, прототипы, дизайн-система, креативы), исполняется на модели дизайнера' },
+    role: { enum: ['frontend', 'backend', 'designer', 'copywriter'], description: 'кто исполняет сабтаск. designer — дизайн-работа (исследование, направления, прототипы, дизайн-система, креативы), исполняется на модели дизайнера. copywriter — маркетинговый и/или SEO-текст (посты, лендинг-копия, описания, метатайтл/метадескрипшен)' },
     title: { type: 'string', description: 'одна строка — что это за кусок работы' },
     what: { type: 'string', description: 'самодостаточное ТЗ: что сделать, где, что считается готовым. Разработчик видит ТОЛЬКО этот текст и общий контракт — не ссылайся на «пункт выше»' },
     paths: { type: 'array', items: { type: 'string' }, description: 'файлы/директории, которые правит этот сабтаск — его зона ответственности' },
-    dependsOn: { type: 'array', items: { type: 'string' }, description: 'id сабтасков, без которых этот физически не сделать. Пусто = может стартовать в первой волне' },
+    dependsOn: { type: 'array', items: { type: 'string' }, description: 'id сабтасков, без которых этот физически не сделать. Пусто = может стартовать в первой волне. Для designer/frontend-сабтасков новой страницы, у которой есть copywriter-сабтаск, — обязательная зависимость от него: текст определяет структуру, не наоборот' },
     criteria: { type: 'array', items: { type: 'number' }, description: 'номера acceptance criteria, которые закрывает этот сабтаск' },
   },
 }
@@ -473,7 +527,7 @@ const TECH_PLAN = {
     routing: {
       type: 'object',
       required: ['needsBA', 'needsDesigner'],
-      properties: { needsBA: { type: 'boolean' }, needsDesigner: { type: 'boolean' } },
+      properties: { needsBA: { type: 'boolean' }, needsDesigner: { type: 'boolean' }, needsContent: { type: 'boolean', description: 'есть ли в задаче новый или обновляемый текст (пост, лендинг-копия, описание, SEO-метаданные) — если да, режь copywriter-сабтаск(и) и ставь designer/frontend той же страницы в зависимость от него' } },
     },
     subtasks: { type: 'array', items: SUBTASK_ITEM },
   },
@@ -562,7 +616,7 @@ const QA_REPORT = { type: 'object', required: ['passed', 'criteria', 'bugs'],
       properties: { title: { type: 'string' }, steps: { type: 'string' },
         expected: { type: 'string' }, actual: { type: 'string' },
         severity: { enum: ['critical', 'major', 'minor'] },
-        assignee: { enum: ['frontend', 'backend', 'designer'] },
+        assignee: { enum: ['frontend', 'backend', 'designer', 'copywriter'] },
         subtaskId: { type: 'string', description: 'id сабтаска, в зоне которого баг (если определим)' } } } } } }
 
 const PO_VERDICT = { type: 'object', required: ['criteriaVerdict', 'ux', 'improvements'],
@@ -625,7 +679,7 @@ function normalizeSubtasks(list) {
   for (const raw of Array.isArray(list) ? list : []) {
     if (!raw || typeof raw !== 'object') continue
     const id = String(raw.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40)
-    const role = raw.role === 'frontend' || raw.role === 'backend' || raw.role === 'designer' ? raw.role : null
+    const role = raw.role === 'frontend' || raw.role === 'backend' || raw.role === 'designer' || raw.role === 'copywriter' ? raw.role : null
     const what = String(raw.what || '').trim()
     if (!id || !role || !what || seen.has(id)) continue
     seen.add(id)
@@ -689,8 +743,10 @@ const byId = new Map(subtasks.map(t => [t.id, t]))
 const frontCount = subtasks.filter(t => t.role === 'frontend').length
 const backCount = subtasks.filter(t => t.role === 'backend').length
 const designCount = subtasks.filter(t => t.role === 'designer').length
-log(`Декомпозиция: ${subtasks.length} сабтаск(ов) — frontend ${frontCount}, backend ${backCount}, designer ${designCount}. Параллельно исполняем до ${MAX_PARALLEL} одновременно.`)
+const copyCount = subtasks.filter(t => t.role === 'copywriter').length
+log(`Декомпозиция: ${subtasks.length} сабтаск(ов) — frontend ${frontCount}, backend ${backCount}, designer ${designCount}, copywriter ${copyCount}. Параллельно исполняем до ${MAX_PARALLEL} одновременно.`)
 if (designCount) log(`Дизайн-сабтаски: рисует ${M('DESIGNER')} (effort ${E('DESIGNER')}), документы, проверки и коммит — ассистент дизайнера на ${M('DESIGN_ASSIST')} (effort ${E('DESIGN_ASSIST')})`)
+if (copyCount) log(`Копирайтер-сабтаски: ${M('COPYWRITER')} (effort ${E('COPYWRITER')})`)
 
 // Непокрытые критерии — не блокер, но владелец должен об этом узнать.
 const coveredCrit = new Set(subtasks.flatMap(t => t.criteria))
@@ -816,13 +872,17 @@ function taskText(t) {
 
 function devPrompt(t, extraTail = '') {
   const e = ledger.get(t.id)
-  return (t.role === 'frontend' ? ROLE.FRONTEND : ROLE.BACKEND) +
+  const rolePrompt = t.role === 'frontend' ? ROLE.FRONTEND : t.role === 'copywriter' ? ROLE.COPYWRITER : ROLE.BACKEND
+  const order = t.role === 'copywriter'
+    ? `\n\nПорядок: создай worktree и ветку, напиши текст в своей зоне файлов, закоммить и запушь ветку.
+Верни done=true только если текст готов и соответствует правилам финального текста (если применимо). В testOutput (для копирайтера — это проверка себя) приложи: длину metaTitle/metaDescription в символах и список keywords, которые вошли в заголовки. В summary напиши, что именно написано и где — по этой сводке дизайнер/фронтенд будут работать, не читая весь текст.` + extraTail
+    : `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
+Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.` + extraTail
+  return rolePrompt +
     DEV_COMMON + (t.role === 'frontend' ? DESIGN_BLOCK : '') + taskText(t) +
     `\n\nВетка: ${e.branch}\nWorktree: ${e.worktree}` +
     worktreeRules(e.branch, e.worktree) +
-    `\n\nПорядок: создай worktree и ветку, реализуй по TDD, добейся зелёных тестов, приложи их РЕАЛЬНЫЙ вывод, закоммить и запушь ветку.
-Верни done=true только если тесты действительно прогнаны и зелёные. В summary напиши для соседних разработчиков, что теперь доступно (имена функций/эндпоинтов/таблиц) — по этой сводке они будут работать, не читая твой код.` +
-    extraTail
+    order
 }
 
 // ---------- Design subtask: Fable draws, the assistant documents and checks ----------
@@ -933,6 +993,8 @@ async function reviewSubtask(t, dev) {
       ? `\n\nЭТО ДИЗАЙН-САБТАСК: ревьюишь не код, а результат. Открой его страницы в настоящем браузере на ширинах, которые требует сабтаск, посмотри на скриншоты и проверь по тексту сабтаска: всё ли сдано, соблюдены ли контентные правила и запреты задачи, проходит ли контраст, нет ли шаблонного «AI-дизайна». TDD не требуй — требуй реальных проверок в testOutput.` +
         `\nДизайн-сабтаск исполняют двое: дизайнер рисует, ассистент пишет документы, гоняет проверки и собирает доказательства. При REWORK продублируй в visualComments (дословно) те замечания, которые требуют изменить внешний вид или поведение страниц: их получит дизайнер. Остальные (документы, проверки, гейты, доказательства) получит ассистент.` +
         (asList(current.designIssues).length ? `\nПроверки ассистента нашли визуальные проблемы, которые дизайнер не закрыл:\n${asList(current.designIssues).map(x => '- ' + x).join('\n')}` : '')
+      : t.role === 'copywriter'
+      ? `\n\nЭТО КОПИРАЙТЕР-САБТАСК: ревьюишь текст, не код. TDD не требуй. Проверь: metaTitle ≤60 симв., metaDescription 150-160 симв. с ключевым словом в первых 120, keywords в заголовках без потери естественности, факты (цифры, названия) верны, нет шаблонных AI-фраз. Если в тексте сабтаска текст был помечен как FINAL/вычитанный — твой REWORK может требовать ТОЛЬКО фактические правки, а не сокращение или перефразирование; запрос «сократи» или «перепиши» финального текста — твоя ошибка, а не находка.`
       : ''
     const review = await run(
       ROLE.PRINCIPAL + designNote + BUDGET_RULES +
@@ -1110,11 +1172,13 @@ for (let round = 1; round <= 2; round++) {
             assistTail: `\n\nЭто исправление бага от QA: приложи в testOutput скриншоты до/после и вывод проверок. PR не открывай.`,
           })
         : await run(
-          ROLE[bug.assignee === 'frontend' ? 'FRONTEND' : 'BACKEND'] + DEV_COMMON +
+          ROLE[bug.assignee === 'frontend' ? 'FRONTEND' : bug.assignee === 'copywriter' ? 'COPYWRITER' : 'BACKEND'] + DEV_COMMON +
           (bug.assignee === 'frontend' ? DESIGN_BLOCK : '') + bugText +
           `\n\nВетка: ${branch}\nWorktree: ${worktree}` +
           worktreeRules(branch, worktree) +
-          `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`,
+          (bug.assignee === 'copywriter'
+            ? `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, исправь текст, коммит, пуш. PR не открывай.`
+            : `\n\nПорядок: worktree и ветка ${branch} от ${INTEGRATION_BRANCH}, TDD (сначала тест, воспроизводящий баг), зелёные тесты, коммит, пуш. PR не открывай.`),
           { schema: DEV_RESULT, label: `bugfix:${bug.assignee}:${fixId}`, phase: 'QA', model: M(ROLE_KEY(bug.assignee)), effort: E(ROLE_KEY(bug.assignee)) })
       if (!dev || !dev.done) return { bug, fixed: false, detail: 'фикс не доведён до зелёных тестов' }
       const review = await run(

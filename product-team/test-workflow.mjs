@@ -15,10 +15,17 @@ const REWORK2_FAIL = scenario === 'rework2fail'
 // (dev/rework/drawfix/bugfix of the designer) must run on Fable 5.1 max with the designer
 // prompt; documents, checks and the commit on the assistant, Sonnet 5 high (owner, 2026-10-14).
 const DESIGN_SCENARIO = scenario === 'design'
+// scenario 'content': the CTO cuts a copywriter subtask (copy-hero) that a frontend
+// subtask (fe-page) depends on — content decides structure, not the other way round
+// (owner, 2026-10-19/GOS-94). copy-hero gets a REWORK that only asks to shorten a FINAL
+// paragraph; the workflow must not special-case this (it's the reviewer's job to
+// respect FINAL), but the harness checks the copywriter ran on the right model/effort
+// and that fe-page only started after copy-hero was done.
+const CONTENT_SCENARIO = scenario === 'content'
 
 function mkAgent() {
   return async function agent(prompt, opts = {}) {
-    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), hasBudget: prompt.includes('=== БЕРЕЖЁМ ЛИМИТ'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял') })
+    calls.push({ label: opts.label, phase: opts.phase, chars: prompt.length, model: opts.model, effort: opts.effort, hasDocs: prompt.includes('Проверено по документации'), hasBudget: prompt.includes('=== БЕРЕЖЁМ ЛИМИТ'), isDesignerPrompt: prompt.startsWith('Ты — сильный современный продуктовый дизайнер с насмотренностью и вкусом,\nи сейчас ты исполняешь ОДИН дизайн-сабтаск'), isAssistPrompt: prompt.startsWith('Ты — ассистент дизайнера'), isCopywriterPrompt: prompt.startsWith('Ты — копирайтер'), hasNotes: prompt.includes('ЗАМЕТКИ ДИЗАЙНЕРА'), noDraw: prompt.includes('дизайнер рисунок не менял'), hasDepContext: prompt.includes('ЧТО УЖЕ ГОТОВО И НА ЧТО ТЫ ОПИРАЕШЬСЯ') })
     const l = opts.label || ''
     if (l === 'CTO' && DESIGN_SCENARIO) return {
       slug: 'design', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
@@ -30,6 +37,16 @@ function mkAgent() {
         { id: 'dir-1', role: 'designer', title: 'direction 1', what: 'direction 1', paths: ['design/d1/'], dependsOn: ['research'], criteria: [2] },
         { id: 'dir-2', role: 'designer', title: 'direction 2', what: 'direction 2', paths: ['design/d2/'], dependsOn: ['research'], criteria: [2] },
         { id: 'compare', role: 'designer', title: 'comparison', what: 'compare', paths: ['design/compare.md'], dependsOn: ['dir-1', 'dir-2'], criteria: [3] },
+      ],
+    }
+    if (l === 'CTO' && CONTENT_SCENARIO) return {
+      slug: 'landing-page', architecture: 'A', testPlan: 'T', apiContract: '-', conventions: 'K',
+      systemModel: 'copywriter -> hero/faq copy; frontend -> page.tsx reads that copy', modelFindings: 'content decides page structure — fe-page depends on copy-hero, not the other way round',
+      docsChecked: [{ library: 'Next.js 16', findings: 'app router static page' }],
+      routing: { needsBA: false, needsDesigner: false, needsContent: true },
+      subtasks: [
+        { id: 'copy-hero', role: 'copywriter', title: 'hero + FAQ copy for the landing page', what: 'write hero/FAQ copy with metaTitle/metaDescription/keywords; the FAQ paragraph is FINAL, do not shorten it', paths: ['content/landing.md'], dependsOn: [], criteria: [1] },
+        { id: 'fe-page', role: 'frontend', title: 'build the landing page from the copy', what: 'render content/landing.md sections into page.tsx', paths: ['app/landing/page.tsx'], dependsOn: ['copy-hero'], criteria: [2] },
       ],
     }
     if (l === 'CTO') return {
@@ -94,6 +111,10 @@ function mkAgent() {
       // research gets a REWORK with no visual item -> only the assistant works, Fable is not called
       if (DESIGN_SCENARIO && m && m[1] === 'dir-1' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['contrast table missing', 'hero overlaps the photo at 390'], visualComments: ['hero overlaps the photo at 390'] }
       if (DESIGN_SCENARIO && m && m[1] === 'research' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['sources not cited'], visualComments: [] }
+      // scenario 'content': copy-hero gets a REWORK at round 1 for a FACTUAL fix only
+      // (keyword missing from the metaDescription) — not a request to shorten the FINAL
+      // paragraph. Round 2 APPROVEs.
+      if (CONTENT_SCENARIO && m && m[1] === 'copy-hero' && Number(m[2]) === 1) return { verdict: 'REWORK', comments: ['metaDescription is missing the primary keyword'] }
       if (m && m[1] === 'be-schema') {
         const round = Number(m[2])
         if (scenario === 'rework2' || REWORK2_FAIL || (scenario === 'rework1' && round === 1)) return { verdict: 'REWORK', comments: [`round ${round} issue`] }
@@ -206,6 +227,35 @@ const designerSpec = calls.find(c => c.label === 'Designer')
 if (designerSpec && (designerSpec.model !== 'claude-fable-5-1' || designerSpec.effort !== 'max')) {
   console.log(`FAIL: дизайн-спека не на Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
   process.exitCode = 1
+}
+
+// Content decides structure, not the other way round (owner, 2026-10-19 / GOS-94):
+// the copywriter subtask runs on Sonnet 5 high with the copywriter prompt, and the
+// dependent frontend subtask must only start AFTER the copywriter's subtask is
+// integrated (it must see the copywriter's summary in its dependency context).
+if (CONTENT_SCENARIO) {
+  const L = c => c.label || ''
+  const fails = []
+  const copyCalls = calls.filter(c => /^(dev:copywriter:|rework:copy-hero)/.test(L(c)))
+  const badCopy = copyCalls.filter(c => c.model !== 'claude-sonnet-5' || c.effort !== 'high' || !c.isCopywriterPrompt)
+  if (!copyCalls.length || badCopy.length) fails.push('копирайтер не на Sonnet 5 high или не с промптом копирайтера: ' + (badCopy.length ? badCopy : [{ label: 'нет вызовов копирайтера' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  const idx = l => calls.findIndex(c => c.label === l)
+  const copyDone = idx('dev:copywriter:copy-hero')
+  const feStart = idx('dev:frontend:fe-page')
+  if (copyDone < 0 || feStart < 0 || feStart < copyDone) fails.push(`fe-page стартовал раньше copy-hero (copy@${copyDone}, fe@${feStart}) — текст должен определять структуру, а не наоборот`)
+  const feCall = calls.find(c => c.label === 'dev:frontend:fe-page')
+  if (!feCall || !feCall.hasDepContext) fails.push('fe-page не получил сводку зависимости copy-hero (depContext пуст) — фронт не узнает, что написал копирайтер')
+  const copyRework = calls.some(c => c.label === 'rework:copy-hero#1')
+  if (!copyRework) fails.push('REWORK по copy-hero#1 не вызван сценарием')
+  const subtask = (result.subtasks || []).find(s => s.id === 'copy-hero')
+  if (!subtask || subtask.status !== 'done') fails.push(`copy-hero не влит: ${JSON.stringify(subtask)}`)
+  if (result.status !== 'DONE') fails.push(`статус прогона ${result.status}, ожидался DONE`)
+  if (fails.length) {
+    console.log('FAIL: ' + fails.join('\nFAIL: '))
+    process.exitCode = 1
+  } else {
+    console.log(`--- CONTENT --- copywriter: ${copyCalls.length} вызов(ов) на claude-sonnet-5 high; fe-page стартовал после copy-hero и получил его сводку: ok`)
+  }
 }
 
 // Лимит ревью = 2 (решение владельца 10.10.2026): третьего ревью нет никогда.

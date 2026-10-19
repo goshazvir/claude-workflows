@@ -17,8 +17,11 @@
 ## Команды
 
 - **[product-team](product-team/)** — виртуальная продуктовая команда
-  (Director → CTO → BA → Designer → пул Frontend/Backend → Principal → QA → PO)
+  (Director → CTO → BA → Designer → Copywriter → пул Frontend/Backend → Principal → QA → PO)
   через Dynamic Workflows: TDD, worktree на сабтаск, ревью- и баг-циклы, один PR на задачу.
+  Плюс отдельная команда **[/team-copywriter](product-team/team-copywriter.md)** —
+  тот же копирайтер, но без конвейера (см. «Copywriter-сабтаски» и «Copywriter вне
+  конвейера» ниже).
 
   **v2 — декомпозиция и масштабирование команды.** CTO режет задачу на сабтаски
   с зависимостями; сабтаски исполняются волнами — до `maxParallel` (по умолчанию 4)
@@ -51,6 +54,32 @@
   Исполняют её двое в одном worktree: **дизайнер** (Fable 5.1) только рисует и
   смотрит на результат, **ассистент дизайнера** (Sonnet 5) пишет документы, гоняет
   проверки, собирает доказательства и коммитит (см. «Fable только рисует» ниже).
+
+  **Copywriter-сабтаски (GOS-94).** Кроме `frontend`/`backend`/`designer`, у сабтаска
+  может быть роль `copywriter` — контент и SEO-текст одной страницы/материала
+  (маркетинг-копирайтинг и SEO-копирайтинг — одна роль, решение владельца: пока не
+  нашлось причины их разделять). Если в задаче есть новый или обновляемый текст,
+  CTO ставит `routing.needsContent: true`, режет `copywriter`-сабтаск **в более
+  ранней волне**, а зависящие `designer`/`frontend`-сабтаски той же страницы кладёт
+  в `dependsOn` на него — **текст определяет структуру, а не наоборот** (длина
+  заголовка, число карточек, наличие FAQ — это решает копирайтер, а не дизайнер по
+  лорем-ипсуму, который потом подрезают под готовую вёрстку). Модель — `claude-sonnet-5`
+  `high`, как у остальных текстовых ролей (не Fable: тут важны слово и ключевик, а
+  не пиксели). Ревью — Principal по тому же циклу (≤2 раунда), плюс SEO-чеклист
+  (длина `metaTitle`/`metaDescription`, иерархия заголовков с ключами, факт-чек) и
+  правило «Proofread Copy is Sacred»: текст, помеченный как финальный/вычитанный,
+  Principal не имеет права сокращать или перефразировать — только чинить фактические
+  ошибки.
+
+  **Copywriter вне конвейера.** Для задач без цепочки разработчиков («обновить
+  тексты», «проанализировать копирайт», разовый пост) — отдельная самостоятельная
+  команда **[`/team-copywriter`](product-team/team-copywriter.md)**, без
+  Workflow/worktree/волн/ревью-цикла. Контекст (где репозиторий, что уже написано,
+  что финальное, ключевые слова) она добывает сама — ищет на диске и спрашивает
+  только то, чего не нашла — и сама себя проверяет по тому же SEO-чеклисту вместо
+  Principal. Промпт роли общий (`ROLE.COPYWRITER` в `product-team.js`) — разница
+  только в том, кто поставляет контекст: конвейер — автоматически из CTO/BA,
+  standalone-команда — вручную от того, кто её вызвал.
 
 ### Модели и effort по ролям
 
@@ -114,6 +143,7 @@ Fable уходило на механику — прогоны проверок �
 | Ассистент дизайнера (документы, проверки, доказательства, коммит в сабтасках `designer`) | `claude-sonnet-5` | `high` | решение владельца (14.10.2026): Fable только рисует |
 | Principal | `claude-opus-5-5` | `high` | ревью каждого сабтаска — ловит то, что пропустил исполнитель |
 | Frontend / Backend | `claude-sonnet-5` | `high` | код по готовому ТЗ: объёмно и механически |
+| Copywriter (сабтаски `copywriter`, конвейер и `/team-copywriter`) | `claude-sonnet-5` | `high` | слово и ключевик важнее пикселя — Fable не нужен (решение владельца, GOS-94) |
 | QA | `claude-sonnet-5` | `high` | проверка по бинарным критериям |
 | PO | `claude-sonnet-5` | `medium` | вердикт по готовому отчёту |
 | git-операции | `claude-sonnet-5` | `low` | интеграция веток, PR, cleanup по готовому плану |
@@ -201,6 +231,7 @@ Fable уходило на механику — прогоны проверок �
 
 ```bash
 cp product-team/team.md ~/.claude/commands/team.md              # появится /team
+cp product-team/team-copywriter.md ~/.claude/commands/team-copywriter.md  # появится /team-copywriter (standalone, без конвейера)
 cp product-team/product-team.js ~/.claude/workflows/product-team.js  # зарегистрирует воркфлоу product-team
 ```
 
@@ -218,6 +249,7 @@ node product-team/test-workflow.mjs design    # рисунок → Fable 5.1 max
 node product-team/test-workflow.mjs rework1   # REWORK на 1-м ревью, APPROVE на 2-м → влит без known issue
 node product-team/test-workflow.mjs rework2   # REWORK на обоих ревью → финальная доработка → влит без 3-го ревью, known issue в PR
 node product-team/test-workflow.mjs rework2fail # финальная доработка не доделана → сабтаск failed, задача BLOCKED
+node product-team/test-workflow.mjs content   # copywriter-сабтаск идёт в волне раньше зависимого frontend; REWORK по copy-hero — факт-правка, не сокращение финального текста
 ```
 
 Каждый сценарий также проверяет, что итоговый PR остаётся открытым (нет шага

@@ -55,7 +55,7 @@ Each folder contains the full kit for one command:
   assets). It goes through the same pipeline (worktree, branch, Principal
   review, integration), and instead of TDD it's checked in a real browser at
   the required widths with screenshots. Two agents execute it in one worktree:
-  the **designer** (Fable 5.1) only draws and looks at the result, the
+  the **designer** (Fable 5.2) only draws and looks at the result, the
   **design assistant** (Sonnet 5) writes the documents, runs the checks,
   gathers evidence and commits (see "Fable only draws" below).
 
@@ -106,15 +106,20 @@ the work is mechanical. A decomposition mistake multiplies across every
 developer at once, so we don't economize on the CTO; a developer, in turn,
 gets a ready-made subtask with a contract.
 
-The top tier is **Opus 5.5** (released 2026-09-22): it beats Fable 5.1 on
-agentic and coding benchmarks while costing $4/$20 against $10/$50 — 60%
-cheaper and faster. A stronger model that is also cheaper removes the
-quality-vs-budget trade-off itself.
+The top tier is **Opus 5.5** (released 2026-09-22). It beat Fable 5.1 on
+agentic and coding benchmarks at $4/$20 against $10/$50. **Fable 5.2**
+(2026-11-09) is ahead of Opus 5.5 again on Anthropic's benchmarks, but still
+costs twice as much ($8/$40) and draws on Fable's separate weekly limit — the
+same limit the design steps already use up. Anthropic itself recommends
+starting with Opus 5.5 for coding work. So the top roles stay on Opus 5.5;
+any of them can be switched to `claude-fable-5-2` via `args.models` if a run
+shows Opus is the bottleneck.
 
 **The exception — design.** Owner's decision (2026-10-10): all design work
-runs on **Fable 5.1 at effort `max`** — both the design spec for frontend
+runs on **Fable at effort `max`** (Fable 5.1 until 2026-11-11, Fable 5.2
+since: 30% faster, 20% cheaper, ~55% fewer safeguard blocks) — both the design spec for frontend
 developers and design subtasks (research, design directions, prototypes,
-design system, creative assets). Taste and visual self-check (Fable 5.1 looks
+design system, creative assets). Taste and visual self-check (Fable looks
 at its own pages and checks them against the goal) matter more here than the
 token price.
 
@@ -126,7 +131,7 @@ looking at its own screenshots was about a fifth, documents about 5%. Fable
 also has its own weekly limit. So one pass of a design subtask is two steps
 in one worktree:
 
-1. **The designer** (`claude-fable-5-1`, `max`) makes the visual files (HTML,
+1. **The designer** (`claude-fable-5-2`, `max`) makes the visual files (HTML,
    CSS, SVG, tokens, images), looks at the pages itself in a browser at every
    width, commits, and leaves notes about its decisions (`designNotes`).
 2. **The design assistant** (`claude-sonnet-5`, `high`) writes the documents
@@ -162,7 +167,7 @@ more), so polling was chosen instead.
 | Director | `claude-opus-5-5` | — | **set from outside**: `claude --model opus`. The Director is the session invoking `/team`, not a role in the script |
 | CTO | `claude-opus-5-5` | `max` | architecture + cutting subtasks: one call for the whole task, economizing is pointless |
 | BA | `claude-opus-5-5` | `high` | gaps in criteria, file overlaps, honesty of dependencies |
-| Designer (spec + drawing in `designer` subtasks) | `claude-fable-5-1` | `max` | owner's decision: taste, visual self-check |
+| Designer (spec + drawing in `designer` subtasks) | `claude-fable-5-2` | `max` | owner's decision: taste, visual self-check |
 | Design assistant (documents, checks, evidence, commit in `designer` subtasks) | `claude-sonnet-5` | `high` | owner's decision (2026-10-14): Fable only draws |
 | Principal | `claude-opus-5-5` | `high` | reviews every subtask — catches what the executor missed |
 | Frontend / Backend | `claude-sonnet-5` | `high` | code against a ready spec: high-volume and mechanical |
@@ -174,15 +179,21 @@ more), so polling was chosen instead.
 **Why effort is set explicitly.** Opus 5.5's default effort is lowered to
 `medium` (Opus 5's was `high`). Relying on the default would give *less*
 reasoning on architecture and review than the old model did — the upgrade
-would turn into a silent regression.
+would turn into a silent regression. Since Claude Code 2.1.317 it matters
+even more: a subagent on a model other than the session's no longer inherits
+the session's effort — it falls back to that model's own saved level or its
+default. Don't set `CLAUDE_CODE_EFFORT_LEVEL` in the environment of a `/team`
+session: it overrides every agent's explicit effort, including the CTO's
+`max`.
 
 Overridden per role: `args.models = { QA: 'claude-opus-5-5' }`,
 `args.effort = { PO: 'high' }`. An agent call with no model or effort is
 logged as a warning and fails the test harness — a silent fallback to
 defaults would mean the CTO quietly rides a cheap model.
 
-Requires Claude Code **2.1.280+**: the Opus 5.5 alias doesn't exist yet in
-2.1.272. In the CLI and in `/model` it's simply called `opus` (the alias now
+Requires Claude Code **2.1.321+**: that's the first version that knows
+`claude-fable-5-2` (older versions still pass it to the API but log
+`unrecognized_model`); Opus 5.5 needs 2.1.280+. In the CLI and in `/model` it's simply called `opus` (the alias now
 points to 5.5); the string `opus-5-5` is rejected, the full form
 `claude-opus-5-5` works — and that's what we pass to `agent()`.
 
@@ -261,12 +272,23 @@ from-memory decision as verified.
 
 ## Installing the commands on your machine
 
+Symlink, don't copy — then `git pull` updates every install at once:
+
 ```bash
-cp product-team/team.md ~/.claude/commands/team.md              # adds /team
-cp product-team/team-copywriter.md ~/.claude/commands/team-copywriter.md  # adds /team-copywriter (standalone, no pipeline)
-cp product-team/team-designer.md ~/.claude/commands/team-designer.md    # adds /team-designer (standalone, no pipeline)
-cp product-team/product-team.js ~/.claude/workflows/product-team.js  # registers the product-team workflow
+REPO=~/claude-workflows/product-team
+for dir in ~/.claude ~/.claude-sessions/*; do   # every CLAUDE_CONFIG_DIR you use
+  mkdir -p "$dir/commands" "$dir/workflows"
+  ln -sf "$REPO/team.md"            "$dir/commands/team.md"             # /team
+  ln -sf "$REPO/team-copywriter.md" "$dir/commands/team-copywriter.md"  # /team-copywriter (standalone)
+  ln -sf "$REPO/team-designer.md"   "$dir/commands/team-designer.md"    # /team-designer (standalone)
+  ln -sf "$REPO/product-team.js"    "$dir/workflows/product-team.js"    # the product-team workflow
+done
 ```
+
+Parallel `claude` sessions on one Mac share one OAuth token and overwrite each
+other's refreshes, which logs background workflow agents out ("Login expired").
+Give each long-lived session its own `CLAUDE_CONFIG_DIR`
+(`~/.claude-sessions/<project>`) — hence the loop over every config dir above.
 
 ## Checking the workflow without running agents
 
@@ -277,7 +299,7 @@ node product-team/test-workflow.mjs depfail   # a dependency failed → dependen
 node product-team/test-workflow.mjs qabug     # QA found a bug → a parallel fix → merge → re-test
 node product-team/test-workflow.mjs nodocs    # the CTO didn't read the documentation → a warning in the log
 node product-team/test-workflow.mjs nomodel   # the CTO didn't write out the task's system model → a warning in the log
-node product-team/test-workflow.mjs design    # drawing → Fable 5.1 max, documents/checks → the assistant on Sonnet 5; rework with no visual comments doesn't touch Fable; the PR isn't merged
+node product-team/test-workflow.mjs design    # drawing → Fable 5.2 max, documents/checks → the assistant on Sonnet 5; rework with no visual comments doesn't touch Fable; the PR isn't merged
 # every scenario also checks that every tool-using agent (executors, review, QA) carries the "SAVE THE BUDGET" block in its prompt
 node product-team/test-workflow.mjs rework1   # REWORK on review 1, APPROVE on review 2 → merged with no known issue
 node product-team/test-workflow.mjs rework2   # REWORK on both reviews → one final pass → merged with no 3rd review, a known issue in the PR
@@ -287,4 +309,4 @@ node product-team/test-workflow.mjs content   # a copywriter subtask runs in a w
 
 Every scenario also checks that the final PR stays open (no `finalize` step
 without `args.autoMerge`), that there's never a third review, and that the
-design spec, if there is one, runs on Fable 5.1 max.
+design spec, if there is one, runs on Fable 5.2 max.

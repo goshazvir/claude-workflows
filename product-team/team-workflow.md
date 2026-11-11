@@ -146,7 +146,7 @@ export const meta = {
   whenToUse:
     'Launched by the /team command after the Director has agreed the brief and acceptance criteria with the owner. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }',
   models:
-    'Designer (spec and drawing in design subtasks) — Fable 5.1 at effort max; the design assistant (documents, checks, evidence, commit in design subtasks) — Sonnet 5; Copywriter (marketing and SEO copy) — Sonnet 5 at effort high; CTO, BA, Principal — Opus 5.5 (CTO at effort max); Frontend, Backend, QA, PO and the git steps — Sonnet 5. Overridden via args.models / args.effort. The Director is the /team session itself: its model is set from outside (claude --model opus).',
+    'Designer (spec and drawing in design subtasks) — Fable 5.2 at effort max; the design assistant (documents, checks, evidence, commit in design subtasks) — Sonnet 5; Copywriter (marketing and SEO copy) — Sonnet 5 at effort high; CTO, BA, Principal — Opus 5.5 (CTO at effort max); Frontend, Backend, QA, PO and the git steps — Sonnet 5. Overridden via args.models / args.effort. The Director is the /team session itself: its model is set from outside (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'tech plan + decomposition into subtasks with dependencies' },
     { title: 'BA', detail: 'refines the decomposition (if needed)' },
@@ -206,16 +206,18 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // from a weak model multiplies across every developer at once, so we don't economize
 // on the CTO; a developer, in turn, gets a narrow subtask with a ready-made contract.
 //
-// WHY OPUS 5.5, NOT FABLE 5.1, FOR THE TOP ROLES. Opus 5.5 (2026-09-22) beats
-// Fable 5.1 on agentic and coding benchmarks while costing $4/$20 against
-// $10/$50 — 60% cheaper and faster. A stronger model that is also cheaper removes
-// the trade-off itself: the top roles go on it. Fable 5.1 remains available via
-// args.models if you want to compare.
+// WHY OPUS 5.5, NOT FABLE, FOR THE TOP ROLES. Opus 5.5 (2026-09-22) beat Fable 5.2
+// on agentic and coding benchmarks at $4/$20 against $10/$50. Fable 5.2
+// (2026-11-09) is ahead of Opus 5.5 again on Anthropic's benchmarks, but still
+// costs twice as much ($8/$40) and draws on Fable's separate weekly limit, which
+// the design steps already use up. Anthropic itself recommends starting with Opus
+// 5.5 for coding work. So the top roles stay on Opus 5.5; switch any of them to
+// 'claude-fable-5-2' via args.models if a run shows Opus is the bottleneck.
 //
-// THE EXCEPTION — DESIGN: FABLE 5.1 AT MAX. Owner's decision (2026-10-10): all
+// THE EXCEPTION — DESIGN: FABLE AT MAX. Owner's decision (2026-10-10): all
 // design work — both the design spec and design subtasks (research, directions,
-// prototypes) — is done on Fable 5.1 at effort max. Taste and visual self-checking
-// matter more here than the token price: Fable 5.1 looks at its own pages (vision)
+// prototypes) — is done on Fable (5.2 since 2026-11-11) at effort max. Taste and visual self-checking
+// matter more here than the token price: Fable looks at its own pages (vision)
 // and checks them against the goal. Max is chosen deliberately, despite Anthropic's
 // advice to start with high: a design subtask is research and many files, not one
 // long answer.
@@ -235,7 +237,10 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // EFFORT IS MANDATORY, AND IT'S A TRAP. Opus 5.5's default effort is lowered to
 // 'medium' (Opus 5's was 'high'). Silently relying on the default would give LESS
 // reasoning on architecture and review than the old model did — the upgrade would
-// turn into a silent regression. So effort is always set explicitly.
+// turn into a silent regression. So effort is always set explicitly. Since
+// Claude Code 2.1.317 this matters even more: a subagent on a model other than the
+// session's no longer inherits the session's effort — it falls back to that
+// model's own saved level or default.
 //
 // The Director is NOT a role inside the workflow: it's the Claude Code session
 // that invokes /team. Its model is set from outside: claude --model opus.
@@ -244,7 +249,7 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 //   models: { QA: 'claude-opus-5-5' }, effort: { CTO: 'max' }
 const TOP = 'claude-opus-5-5'      // the strongest publicly available model today
 const FAST = 'claude-sonnet-5'     // execution against a ready spec
-const DESIGN = 'claude-fable-5-1'  // design: owner's decision, see above
+const DESIGN = 'claude-fable-5-2'  // design: owner's decision, see above
 
 const DEFAULT_MODELS = {
   CTO: TOP,        // architecture + cutting subtasks — the cost of a mistake is highest here
@@ -263,7 +268,7 @@ const DEFAULT_MODELS = {
 const DEFAULT_EFFORT = {
   CTO: 'max',        // one call for the whole task — economizing here is pointless
   BA: 'high',
-  DESIGNER: 'max',   // owner's decision: design on Fable 5.1 Max
+  DESIGNER: 'max',   // owner's decision: design on Fable 5.2 Max
   DESIGN_ASSIST: 'high', // its documents go to an Opus review that checks every claim against the page
   COPYWRITER: 'high', // meta length, keyword targeting and factual accuracy need real reasoning
   PRINCIPAL: 'high', // reviewing at low effort misses exactly what review exists to catch
@@ -358,7 +363,7 @@ and copywriter.
 
 designer — design work whose result is files in the repository (research, design
 directions, HTML prototypes, a design system, creative assets). Two agents execute
-it: the designer (Fable 5.1, effort max) only draws and looks at the result, while
+it: the designer (Fable 5.2, effort max) only draws and looks at the result, while
 the design assistant (Sonnet 5) writes the documents, runs the checks, gathers the
 evidence and commits. So in a designer subtask's text, separate what needs to be
 drawn from what documents and checks need to be delivered. If the whole task is
@@ -1460,7 +1465,7 @@ return {
 - **Director** — interactive, business questions, binary acceptance criteria, hands off to the CTO only → `team.md`, STEP 1.
 - **CTO** — make it simple, security/scaling/patterns/consistency/infra savings, TDD policy, routing AND **decomposition into subtasks** (size rules, non-overlapping files, honest dependencies, criteria coverage) → `ROLE.CTO` + the `TECH_PLAN.subtasks` schema.
 - **BA** — doesn't rewrite the architecture, closes gaps in the decomposition; `dropped` is mandatory, silently losing subtasks is forbidden → `ROLE.BA` + the `PLAN` schema + "rescuing" forgotten subtasks in code.
-- **Designer** — trends, animations, "not AI design", a design system; one spec shared by every parallel frontend → `ROLE.DESIGNER`, attached only to frontend subtasks. **Model — Fable 5.1 at effort max** (owner's decision, 2026-10-10). Design work whose result is files (research, directions, prototypes) runs as `designer`-role subtasks; instead of TDD, it's checked in a browser at the required widths. **Fable only draws** (owner's decision, 2026-10-14): a subtask's pass is `designPass()`: drawing with the `ROLE.DESIGNER_DEV` prompt on Fable 5.1 max (the `DRAW_RESULT` schema, `designNotes`), then the design assistant with the `ROLE.DESIGN_ASSIST` prompt on Sonnet 5 high in the same worktree (`assist:<…>`, the `ASSIST_RESULT` schema): documents, a full check run, evidence, commit. Visual problems from checks (`designIssues`) get one designer pass `drawfix:<…>` and an `assist:<…>:recheck`; review tags visual comments in `visualComments`, and rework with none of those skips Fable; an unfinished assistant step gets one continuation `assist:<…>:cont`.
+- **Designer** — trends, animations, "not AI design", a design system; one spec shared by every parallel frontend → `ROLE.DESIGNER`, attached only to frontend subtasks. **Model — Fable 5.2 at effort max** (owner's decision, 2026-10-10). Design work whose result is files (research, directions, prototypes) runs as `designer`-role subtasks; instead of TDD, it's checked in a browser at the required widths. **Fable only draws** (owner's decision, 2026-10-14): a subtask's pass is `designPass()`: drawing with the `ROLE.DESIGNER_DEV` prompt on Fable 5.2 max (the `DRAW_RESULT` schema, `designNotes`), then the design assistant with the `ROLE.DESIGN_ASSIST` prompt on Sonnet 5 high in the same worktree (`assist:<…>`, the `ASSIST_RESULT` schema): documents, a full check run, evidence, commit. Visual problems from checks (`designIssues`) get one designer pass `drawfix:<…>` and an `assist:<…>:recheck`; review tags visual comments in `visualComments`, and rework with none of those skips Fable; an unfinished assistant step gets one continuation `assist:<…>:cont`.
 - **Developer scaling** — the wave scheduler: `ready` = subtasks with every `dependsOn` in `done`, a batch of `maxParallel`, `parallel()` over the batch; within one execution branch, dev → review → (sequential) merge.
 - **Token savings** — a developer gets `DEV_COMMON` (a short task passport) + its own spec + `depContext()` (text summaries of dependencies instead of reading their code); long fields are trimmed by `clip()`. The passport and the review/QA prompts carry the `BUDGET_RULES` block (owner's decision, 2026-10-14): no tool call runs longer than 4 minutes, long runs go to the background with the log checked every 3-4 minutes (a subagent's cache lives 5 minutes; longer pauses cost about 20% of Fable's spend on the redesign run), short run output, big documents read by section.
 - **Frontend / Backend** — your stacks, a worktree per subtask, TDD, real test output, no PRs and no stepping outside the file zone → `ROLE.FRONTEND` / `ROLE.BACKEND` + `worktreeRules()` + the `DEV_RESULT` schema.
@@ -1482,6 +1487,6 @@ node product-team/test-workflow.mjs happy     # every subtask closed → DONE + 
 node product-team/test-workflow.mjs devfail   # a developer didn't finish → subtask failed → BLOCKED
 node product-team/test-workflow.mjs depfail   # a dependency failed → dependents blocked, not lost
 node product-team/test-workflow.mjs qabug     # QA found a bug → a parallel fix → merge → re-test
-node product-team/test-workflow.mjs design    # drawing → Fable 5.1 max, documents/checks → the assistant on Sonnet 5; rework with no visual comments doesn't touch Fable
+node product-team/test-workflow.mjs design    # drawing → Fable 5.2 max, documents/checks → the assistant on Sonnet 5; rework with no visual comments doesn't touch Fable
 node product-team/test-workflow.mjs content    # a copywriter subtask runs in an earlier wave than the dependent frontend; the frontend gets a summary of the copy; a REWORK is a factual fix, not a shortening of the final copy
 ```

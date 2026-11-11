@@ -11,7 +11,8 @@ You are the orchestrator of a virtual product team. The work happens in two step
 > brief and the acceptance criteria are the most expensive-to-get-wrong part of
 > the work, so this session should run on the strongest model:
 > `claude --model opus`, or `/model` → "Opus" right now (requires Claude Code
-> 2.1.280+; the `opus` alias now points to Opus 5.5, and the CLI won't accept
+> 2.1.321+ — the first version that knows Fable 5.2, which the design steps
+> use; the `opus` alias points to Opus 5.5, and the CLI won't accept
 > the bare string `opus-5-5` — the full form `claude-opus-5-5` also works). If
 > the session is running on a different model, tell the owner before the
 > interview starts.
@@ -53,7 +54,7 @@ Workflow({
     //   DON'T pass these without an explicit request from the owner — the
     //   workflow already has role-based routing: CTO/BA/Principal — Opus 5.5
     //   (CTO at effort max), Designer and the drawing in designer-role
-    //   subtasks — Fable 5.1 at effort max, their documents/checks/commit —
+    //   subtasks — Fable 5.2 at effort max, their documents/checks/commit —
     //   the design assistant on Sonnet 5, Copywriter — Sonnet 5 at effort
     //   high, executors and git steps — Sonnet 5.
     // autoMerge: true — ONLY on the owner's explicit request. By default
@@ -99,10 +100,10 @@ continue.
    at the end, after QA and the PO, and **is not merged**: the owner merges
    it. If you see several open PRs for one task, that's a violation — close
    the extra ones.
-2. **Design runs on Fable 5.1 Max, and Fable only draws.** Design work
+2. **Design runs on Fable 5.2 Max, and Fable only draws.** Design work
    (research, directions, prototypes, design system, creative assets) is cut
    into `designer`-role subtasks. The workflow executes the drawing part on
-   `claude-fable-5-1` at effort `max`; the documents, checks, evidence and
+   `claude-fable-5-2` at effort `max`; the documents, checks, evidence and
    commit in the same worktree are done by the design assistant on
    `claude-sonnet-5` (owner's decision, 2026-10-14). Don't re-route design to
    other models and don't hand Fable documents or check runs without an

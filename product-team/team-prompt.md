@@ -206,7 +206,7 @@ the plan anyway and says so in the log).
 > that lets a frontend developer assemble the interface with no guesswork.
 > Use the frontend-design skill as a quality baseline for this work.
 
-**Model:** Designer — `claude-fable-5-1` at effort `max` (owner's decision,
+**Model:** Designer — `claude-fable-5-2` at effort `max` (owner's decision,
 2026-10-10). If the design work itself produces files (research, directions,
 prototypes, design system, creative assets), the CTO cuts it into `designer`-
 role subtasks: they go through the normal pipeline (worktree, review,

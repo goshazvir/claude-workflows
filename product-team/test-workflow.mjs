@@ -12,7 +12,7 @@ let devFailFor = scenario === 'devfail' ? 'fe-list' : scenario === 'depfail' ? '
 // scenario 'rework2fail': be-schema gets REWORK at both reviews, then its final rework does not finish
 const REWORK2_FAIL = scenario === 'rework2fail'
 // scenario 'design': the CTO cuts the task into designer subtasks. Every drawing step
-// (dev/rework/drawfix/bugfix of the designer) must run on Fable 5.1 max with the designer
+// (dev/rework/drawfix/bugfix of the designer) must run on Fable 5.2 max with the designer
 // prompt; documents, checks and the commit on the assistant, Sonnet 5 high (owner, 2026-10-14).
 const DESIGN_SCENARIO = scenario === 'design'
 // scenario 'content': the CTO cuts a copywriter subtask (copy-hero) that a frontend
@@ -174,7 +174,7 @@ if (finalizeCalls.length) {
 }
 
 // Fable only draws (owner, 2026-10-14): every drawing step (dev/rework/drawfix/bugfix
-// of the designer) runs on claude-fable-5-1 max with the designer prompt; documents,
+// of the designer) runs on claude-fable-5-2 max with the designer prompt; documents,
 // checks, evidence and the commit are an assist step on claude-sonnet-5 high with the
 // assistant prompt, after every drawing step.
 if (DESIGN_SCENARIO) {
@@ -182,11 +182,11 @@ if (DESIGN_SCENARIO) {
   const drawCalls = calls.filter(c => /^(dev:designer:|bugfix:designer:|drawfix:|rework:)/.test(L(c)))
   const assistCalls = calls.filter(c => L(c).startsWith('assist:'))
   const fails = []
-  const badDraw = drawCalls.filter(c => c.model !== 'claude-fable-5-1' || c.effort !== 'max' || !c.isDesignerPrompt || c.isAssistPrompt)
-  if (!drawCalls.length || badDraw.length) fails.push('drawing not on Fable 5.1 Max or not with the designer prompt: ' + (badDraw.length ? badDraw : [{ label: 'no drawing calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
+  const badDraw = drawCalls.filter(c => c.model !== 'claude-fable-5-2' || c.effort !== 'max' || !c.isDesignerPrompt || c.isAssistPrompt)
+  if (!drawCalls.length || badDraw.length) fails.push('drawing not on Fable 5.2 Max or not with the designer prompt: ' + (badDraw.length ? badDraw : [{ label: 'no drawing calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
   const badAssist = assistCalls.filter(c => c.model !== 'claude-sonnet-5' || c.effort !== 'high' || !c.isAssistPrompt)
   if (!assistCalls.length || badAssist.length) fails.push('assistant not on Sonnet 5 high or not with the assistant prompt: ' + (badAssist.length ? badAssist : [{ label: 'no assistant calls' }]).map(c => `${c.label}(model=${c.model},effort=${c.effort})`).join(', '))
-  const fableOther = calls.filter(c => c.model === 'claude-fable-5-1' && !drawCalls.includes(c) && c.label !== 'Designer')
+  const fableOther = calls.filter(c => c.model === 'claude-fable-5-2' && !drawCalls.includes(c) && c.label !== 'Designer')
   if (fableOther.length) fails.push('Fable was used for something other than drawing: ' + fableOther.map(c => c.label).join(', '))
   // after every drawing step its assistant step follows, and it gets the designer's notes
   const idx = l => calls.findIndex(c => c.label === l)
@@ -209,7 +209,7 @@ if (DESIGN_SCENARIO) {
     ['assist:compare:cont', true, 'the assistant did not finish -> one assistant continuation'],
   ]
   for (const [l, present, why] of expect) if ((idx(l) >= 0) !== present) fails.push(`${why}: ${l} ${present ? 'missing' : 'should not have been called'}`)
-  const fableAfterStall = calls.filter(c => c.model === 'claude-fable-5-1' && /compare/.test(L(c)) && L(c) !== 'dev:designer:compare')
+  const fableAfterStall = calls.filter(c => c.model === 'claude-fable-5-2' && /compare/.test(L(c)) && L(c) !== 'dev:designer:compare')
   if (fableAfterStall.length) fails.push('the assistant\'s stall cost a Fable call: ' + fableAfterStall.map(c => c.label).join(', '))
   const dir1 = (result.subtasks || []).find(s => s.id === 'dir-1')
   if (!dir1 || dir1.status !== 'done') fails.push(`dir-1 is not merged: ${JSON.stringify(dir1)}`)
@@ -220,12 +220,12 @@ if (DESIGN_SCENARIO) {
     console.log('FAIL: ' + fails.join('\nFAIL: '))
     process.exitCode = 1
   } else {
-    console.log(`--- DESIGN --- drawing: ${drawCalls.length} call(s) on claude-fable-5-1 max; assistant: ${assistCalls.length} on claude-sonnet-5 high; rework with no visual comments doesn't touch Fable; a visual problem from checks -> one designer pass + recheck: ok`)
+    console.log(`--- DESIGN --- drawing: ${drawCalls.length} call(s) on claude-fable-5-2 max; assistant: ${assistCalls.length} on claude-sonnet-5 high; rework with no visual comments doesn't touch Fable; a visual problem from checks -> one designer pass + recheck: ok`)
   }
 }
 const designerSpec = calls.find(c => c.label === 'Designer')
-if (designerSpec && (designerSpec.model !== 'claude-fable-5-1' || designerSpec.effort !== 'max')) {
-  console.log(`FAIL: the design spec is not on Fable 5.1 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
+if (designerSpec && (designerSpec.model !== 'claude-fable-5-2' || designerSpec.effort !== 'max')) {
+  console.log(`FAIL: the design spec is not on Fable 5.2 Max (model=${designerSpec.model}, effort=${designerSpec.effort})`)
   process.exitCode = 1
 }
 

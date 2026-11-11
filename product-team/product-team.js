@@ -5,7 +5,7 @@ export const meta = {
   whenToUse:
     'Launched by the /team command after the Director has agreed the brief and acceptance criteria with the owner. args: { brief, criteria: [..], project, baseBranch, maxParallel?, models?, effort?, autoMerge? }',
   models:
-    'Designer (spec and drawing in design subtasks) — Fable 5.1 at effort max; the design assistant (documents, checks, evidence, commit in design subtasks) — Sonnet 5; Copywriter (marketing and SEO copy) — Sonnet 5 at effort high; CTO, BA, Principal — Opus 5.5 (CTO at effort max); Frontend, Backend, QA, PO and the git steps — Sonnet 5. Overridden via args.models / args.effort. The Director is the /team session itself: its model is set from outside (claude --model opus).',
+    'Designer (spec and drawing in design subtasks) — Fable 5.2 at effort max; the design assistant (documents, checks, evidence, commit in design subtasks) — Sonnet 5; Copywriter (marketing and SEO copy) — Sonnet 5 at effort high; CTO, BA, Principal — Opus 5.5 (CTO at effort max); Frontend, Backend, QA, PO and the git steps — Sonnet 5. Overridden via args.models / args.effort. The Director is the /team session itself: its model is set from outside (claude --model opus).',
   phases: [
     { title: 'CTO', detail: 'tech plan + decomposition into subtasks with dependencies' },
     { title: 'BA', detail: 'refines the decomposition (if needed)' },
@@ -65,16 +65,18 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // from a weak model multiplies across every developer at once, so we don't economize
 // on the CTO; a developer, in turn, gets a narrow subtask with a ready-made contract.
 //
-// WHY OPUS 5.5, NOT FABLE 5.1, FOR THE TOP ROLES. Opus 5.5 (2026-09-22) beats
-// Fable 5.1 on agentic and coding benchmarks while costing $4/$20 against
-// $10/$50 — 60% cheaper and faster. A stronger model that is also cheaper removes
-// the trade-off itself: the top roles go on it. Fable 5.1 remains available via
-// args.models if you want to compare.
+// WHY OPUS 5.5, NOT FABLE, FOR THE TOP ROLES. Opus 5.5 (2026-09-22) beat Fable 5.2
+// on agentic and coding benchmarks at $4/$20 against $10/$50. Fable 5.2
+// (2026-11-09) is ahead of Opus 5.5 again on Anthropic's benchmarks, but still
+// costs twice as much ($8/$40) and draws on Fable's separate weekly limit, which
+// the design steps already use up. Anthropic itself recommends starting with Opus
+// 5.5 for coding work. So the top roles stay on Opus 5.5; switch any of them to
+// 'claude-fable-5-2' via args.models if a run shows Opus is the bottleneck.
 //
-// THE EXCEPTION — DESIGN: FABLE 5.1 AT MAX. Owner's decision (2026-10-10): all
+// THE EXCEPTION — DESIGN: FABLE AT MAX. Owner's decision (2026-10-10): all
 // design work — both the design spec and design subtasks (research, directions,
-// prototypes) — is done on Fable 5.1 at effort max. Taste and visual self-checking
-// matter more here than the token price: Fable 5.1 looks at its own pages (vision)
+// prototypes) — is done on Fable (5.2 since 2026-11-11) at effort max. Taste and visual self-checking
+// matter more here than the token price: Fable looks at its own pages (vision)
 // and checks them against the goal. Max is chosen deliberately, despite Anthropic's
 // advice to start with high: a design subtask is research and many files, not one
 // long answer.
@@ -94,7 +96,10 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 // EFFORT IS MANDATORY, AND IT'S A TRAP. Opus 5.5's default effort is lowered to
 // 'medium' (Opus 5's was 'high'). Silently relying on the default would give LESS
 // reasoning on architecture and review than the old model did — the upgrade would
-// turn into a silent regression. So effort is always set explicitly.
+// turn into a silent regression. So effort is always set explicitly. Since
+// Claude Code 2.1.317 this matters even more: a subagent on a model other than the
+// session's no longer inherits the session's effort — it falls back to that
+// model's own saved level or default.
 //
 // The Director is NOT a role inside the workflow: it's the Claude Code session
 // that invokes /team. Its model is set from outside: claude --model opus.
@@ -103,7 +108,7 @@ const oneLine = s => clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 //   models: { QA: 'claude-opus-5-5' }, effort: { CTO: 'max' }
 const TOP = 'claude-opus-5-5'      // the strongest publicly available model today
 const FAST = 'claude-sonnet-5'     // execution against a ready spec
-const DESIGN = 'claude-fable-5-1'  // design: owner's decision, see above
+const DESIGN = 'claude-fable-5-2'  // design: owner's decision, see above
 
 const DEFAULT_MODELS = {
   CTO: TOP,        // architecture + cutting subtasks — the cost of a mistake is highest here
@@ -122,7 +127,7 @@ const DEFAULT_MODELS = {
 const DEFAULT_EFFORT = {
   CTO: 'max',        // one call for the whole task — economizing here is pointless
   BA: 'high',
-  DESIGNER: 'max',   // owner's decision: design on Fable 5.1 Max
+  DESIGNER: 'max',   // owner's decision: design on Fable 5.2 Max
   DESIGN_ASSIST: 'high', // its documents go to an Opus review that checks every claim against the page
   COPYWRITER: 'high', // meta length, keyword targeting and factual accuracy need real reasoning
   PRINCIPAL: 'high', // reviewing at low effort misses exactly what review exists to catch
@@ -217,7 +222,7 @@ and copywriter.
 
 designer — design work whose result is files in the repository (research, design
 directions, HTML prototypes, a design system, creative assets). Two agents execute
-it: the designer (Fable 5.1, effort max) only draws and looks at the result, while
+it: the designer (Fable 5.2, effort max) only draws and looks at the result, while
 the design assistant (Sonnet 5) writes the documents, runs the checks, gathers the
 evidence and commits. So in a designer subtask's text, separate what needs to be
 drawn from what documents and checks need to be delivered. If the whole task is
